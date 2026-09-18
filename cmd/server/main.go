@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+
+	"football-team-network/internal/database"
 )
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -10,11 +13,20 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	conn, err := database.Connect()
+	if err != nil {
+		fmt.Println("Database connection failed:", err)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	fmt.Println("Database connected successfully!")
+
 	http.HandleFunc("/", homeHandler)
 
 	fmt.Println("Server running on http://localhost:8080")
 
-	err := http.ListenAndServe(":8080", nil)
+	err = http.ListenAndServe(":8080", nil)
 	if err != nil {
 		fmt.Println(err)
 	}
