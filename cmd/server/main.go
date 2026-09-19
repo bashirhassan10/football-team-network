@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"football-team-network/internal/database"
+	"football-team-network/internal/states"
+	"football-team-network/internal/teams"
 )
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -23,6 +25,9 @@ func main() {
 	fmt.Println("Database connected successfully!")
 
 	http.HandleFunc("/", homeHandler)
+	http.HandleFunc("/api/states", states.GetStates)
+	http.HandleFunc("/api/states/", states.GetLGAs)
+	http.HandleFunc("/api/teams", teams.GetTeams)
 
 	fmt.Println("Server running on http://localhost:8080")
 
