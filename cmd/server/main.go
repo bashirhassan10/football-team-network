@@ -27,7 +27,7 @@ func main() {
 	http.HandleFunc("/", homeHandler)
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
-	http.HandleFunc("/api/teams", teams.GetTeams)
+	http.HandleFunc("/api/teams", teams.HandleTeams)
 
 	fmt.Println("Server running on http://localhost:8080")
 

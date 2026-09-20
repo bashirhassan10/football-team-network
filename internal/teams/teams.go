@@ -57,7 +57,6 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.StateID,
 			&team.LGAID,
 		)
-
 		if err != nil {
 			http.Error(w, "Failed to read team", http.StatusInternalServerError)
 			return
@@ -68,4 +67,66 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(teams)
+}
+
+func CreateTeam(w http.ResponseWriter, r *http.Request) {
+	var team Team
+
+	err := json.NewDecoder(r.Body).Decode(&team)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	_, err = conn.Exec(
+		context.Background(),
+		`INSERT INTO teams (
+			team_name,
+			category,
+			contact_name,
+			phone,
+			pitch_address,
+			state_id,
+			lga_id
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		team.TeamName,
+		team.Category,
+		team.ContactName,
+		team.Phone,
+		team.PitchAddress,
+		team.StateID,
+		team.LGAID,
+	)
+	if err != nil {
+		http.Error(w, "Failed to create team", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Team created successfully",
+	})
+}
+
+func HandleTeams(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		GetTeams(w, r)
+
+	case http.MethodPost:
+		CreateTeam(w, r)
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }
