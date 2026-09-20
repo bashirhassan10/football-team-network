@@ -77,6 +77,34 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+	if team.TeamName == "" {
+		http.Error(w, "Team name is required", http.StatusBadRequest)
+		return
+	}
+	if team.Category != "Academy" && team.Category != "Normal Team" {
+		http.Error(w, "Category must be Academy or Normal Team", http.StatusBadRequest)
+		return
+	}
+	if team.ContactName == "" {
+		http.Error(w, "Contact name is required", http.StatusBadRequest)
+		return
+	}
+	if team.Phone == "" {
+		http.Error(w, "Phone number is required", http.StatusBadRequest)
+		return
+	}
+	if team.PitchAddress == "" {
+		http.Error(w, "Pitch address is required", http.StatusBadRequest)
+		return
+	}
+	if team.StateID <= 0 {
+		http.Error(w, "State is required", http.StatusBadRequest)
+		return
+	}
+	if team.LGAID <= 0 {
+		http.Error(w, "LGA is required", http.StatusBadRequest)
+		return
+	}
 
 	conn, err := database.Connect()
 	if err != nil {
@@ -84,6 +112,29 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close(context.Background())
+
+	var lgaExists bool
+
+	err = conn.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+		SELECT 1
+		FROM lgas
+		WHERE id = $1 AND state_id = $2
+	)`,
+		team.LGAID,
+		team.StateID,
+	).Scan(&lgaExists)
+
+	if err != nil {
+		http.Error(w, "Failed to validate LGA", http.StatusInternalServerError)
+		return
+	}
+
+	if !lgaExists {
+		http.Error(w, "LGA does not belong to selected state", http.StatusBadRequest)
+		return
+	}
 
 	_, err = conn.Exec(
 		context.Background(),
