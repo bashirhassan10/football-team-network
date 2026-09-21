@@ -222,7 +222,10 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 		`UPDATE teams
 		SET verification_status = 'VERIFIED',
 			approved_at = NOW(),
-			expiry_date = NOW() + INTERVAL '1 year'
+			expiry_date = NOW() + INTERVAL '1 year',
+			rejection_reason = NULL,
+			rejected_at = NULL,
+			resubmit_deadline = NULL
 		WHERE id = $1`,
 		request.TeamID,
 	)
@@ -245,7 +248,6 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func RejectTeam(w http.ResponseWriter, r *http.Request) {
-
 	var request struct {
 		TeamID int    `json:"team_id"`
 		Reason string `json:"reason"`
@@ -266,6 +268,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Rejection reason is required", http.StatusBadRequest)
 		return
 	}
+
 	conn, err := database.Connect()
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
@@ -276,13 +279,13 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE teams
-	SET verification_status = 'REJECTED',
-		rejection_reason = $1,
-		rejected_at = NOW(),
-		resubmit_deadline = NOW() + INTERVAL '7 days',
-		approved_at = NULL,
-		expiry_date = NULL
-	WHERE id = $2`,
+		SET verification_status = 'REJECTED',
+			rejection_reason = $1,
+			rejected_at = NOW(),
+			resubmit_deadline = NOW() + INTERVAL '7 days',
+			approved_at = NULL,
+			expiry_date = NULL
+		WHERE id = $2`,
 		request.Reason,
 		request.TeamID,
 	)
