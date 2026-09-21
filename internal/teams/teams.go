@@ -194,6 +194,56 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func SubmitForReview(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		TeamID int `json:"team_id"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if request.TeamID <= 0 {
+		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	result, err := conn.Exec(
+		context.Background(),
+		`UPDATE teams
+		SET verification_status = 'PENDING_REVIEW',
+			approved_at = NULL,
+			expiry_date = NULL
+		WHERE id = $1`,
+		request.TeamID,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to submit team for review", http.StatusInternalServerError)
+		return
+	}
+
+	if result.RowsAffected() == 0 {
+		http.Error(w, "Team not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Team submitted for review successfully",
+	})
+}
+
 func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		TeamID int `json:"team_id"`
