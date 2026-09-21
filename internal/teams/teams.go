@@ -70,6 +70,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.RejectedAt,
 			&team.ResubmitDeadline,
 		)
+
 		if err != nil {
 			http.Error(w, "Failed to read team", http.StatusInternalServerError)
 			return
@@ -222,18 +223,30 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		`UPDATE teams
 		SET verification_status = 'PENDING_REVIEW',
 			approved_at = NULL,
-			expiry_date = NULL
-		WHERE id = $1`,
+			expiry_date = NULL,
+			rejection_reason = NULL,
+			rejected_at = NULL,
+			resubmit_deadline = NULL
+		WHERE id = $1
+		AND verification_status IN ('UNVERIFIED', 'REJECTED')`,
 		request.TeamID,
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to submit team for review", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to submit team for review",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if result.RowsAffected() == 0 {
-		http.Error(w, "Team not found", http.StatusNotFound)
+		http.Error(
+			w,
+			"Team cannot be submitted for review from its current status",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
