@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"football-team-network/internal/database"
+	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
 	"football-team-network/internal/teams"
 )
@@ -31,6 +32,7 @@ func main() {
 	http.HandleFunc("/api/teams/approve", teams.ApproveTeam)
 	http.HandleFunc("/api/teams/reject", teams.RejectTeam)
 	http.HandleFunc("/api/teams/submit-review", teams.SubmitForReview)
+	http.HandleFunc("/api/payments", payments.CreatePayment)
 
 	fmt.Println("Server running on http://localhost:8080")
 
