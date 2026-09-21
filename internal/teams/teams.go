@@ -9,15 +9,20 @@ import (
 )
 
 type Team struct {
-	ID                 int    `json:"id"`
-	TeamName           string `json:"team_name"`
-	Category           string `json:"category"`
-	ContactName        string `json:"contact_name"`
-	Phone              string `json:"phone"`
-	PitchAddress       string `json:"pitch_address"`
-	VerificationStatus string `json:"verification_status"`
-	StateID            int    `json:"state_id"`
-	LGAID              int    `json:"lga_id"`
+	ID                 int     `json:"id"`
+	TeamName           string  `json:"team_name"`
+	Category           string  `json:"category"`
+	ContactName        string  `json:"contact_name"`
+	Phone              string  `json:"phone"`
+	PitchAddress       string  `json:"pitch_address"`
+	VerificationStatus string  `json:"verification_status"`
+	StateID            int     `json:"state_id"`
+	LGAID              int     `json:"lga_id"`
+	ApprovedAt         *string `json:"approved_at"`
+	ExpiryDate         *string `json:"expiry_date"`
+	RejectionReason    *string `json:"rejection_reason"`
+	RejectedAt         *string `json:"rejected_at"`
+	ResubmitDeadline   *string `json:"resubmit_deadline"`
 }
 
 func GetTeams(w http.ResponseWriter, r *http.Request) {
@@ -31,9 +36,11 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	rows, err := conn.Query(
 		context.Background(),
 		`SELECT id, team_name, category, contact_name, phone,
-		        pitch_address, verification_status, state_id, lga_id
-		 FROM teams
-		 ORDER BY id`,
+        pitch_address, verification_status, state_id, lga_id,
+        approved_at, expiry_date, rejection_reason,
+        rejected_at, resubmit_deadline
+ FROM teams
+ ORDER BY id`,
 	)
 	if err != nil {
 		http.Error(w, "Failed to get teams", http.StatusInternalServerError)
@@ -46,17 +53,22 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var team Team
 
-		err := rows.Scan(
-			&team.ID,
-			&team.TeamName,
-			&team.Category,
-			&team.ContactName,
-			&team.Phone,
-			&team.PitchAddress,
-			&team.VerificationStatus,
-			&team.StateID,
-			&team.LGAID,
-		)
+	err := rows.Scan(
+	&team.ID,
+	&team.TeamName,
+	&team.Category,
+	&team.ContactName,
+	&team.Phone,
+	&team.PitchAddress,
+	&team.VerificationStatus,
+	&team.StateID,
+	&team.LGAID,
+	&team.ApprovedAt,
+	&team.ExpiryDate,
+	&team.RejectionReason,
+	&team.RejectedAt,
+	&team.ResubmitDeadline,
+)
 		if err != nil {
 			http.Error(w, "Failed to read team", http.StatusInternalServerError)
 			return
@@ -77,30 +89,37 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+
 	if team.TeamName == "" {
 		http.Error(w, "Team name is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.Category != "Academy" && team.Category != "Normal Team" {
 		http.Error(w, "Category must be Academy or Normal Team", http.StatusBadRequest)
 		return
 	}
+
 	if team.ContactName == "" {
 		http.Error(w, "Contact name is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.Phone == "" {
 		http.Error(w, "Phone number is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.PitchAddress == "" {
 		http.Error(w, "Pitch address is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.StateID <= 0 {
 		http.Error(w, "State is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.LGAID <= 0 {
 		http.Error(w, "LGA is required", http.StatusBadRequest)
 		return
@@ -118,10 +137,10 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	err = conn.QueryRow(
 		context.Background(),
 		`SELECT EXISTS(
-		SELECT 1
-		FROM lgas
-		WHERE id = $1 AND state_id = $2
-	)`,
+			SELECT 1
+			FROM lgas
+			WHERE id = $1 AND state_id = $2
+		)`,
 		team.LGAID,
 		team.StateID,
 	).Scan(&lgaExists)
@@ -132,7 +151,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !lgaExists {
-		http.Error(w, "LGA does not belong to selected state", http.StatusBadRequest)
+		http.Error(
+			w,
+			"LGA does not belong to selected state",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -156,6 +179,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		team.StateID,
 		team.LGAID,
 	)
+
 	if err != nil {
 		http.Error(w, "Failed to create team", http.StatusInternalServerError)
 		return
