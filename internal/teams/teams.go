@@ -4,25 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"football-team-network/internal/database"
 )
 
 type Team struct {
-	ID                 int     `json:"id"`
-	TeamName           string  `json:"team_name"`
-	Category           string  `json:"category"`
-	ContactName        string  `json:"contact_name"`
-	Phone              string  `json:"phone"`
-	PitchAddress       string  `json:"pitch_address"`
-	VerificationStatus string  `json:"verification_status"`
-	StateID            int     `json:"state_id"`
-	LGAID              int     `json:"lga_id"`
-	ApprovedAt         *string `json:"approved_at"`
-	ExpiryDate         *string `json:"expiry_date"`
-	RejectionReason    *string `json:"rejection_reason"`
-	RejectedAt         *string `json:"rejected_at"`
-	ResubmitDeadline   *string `json:"resubmit_deadline"`
+	ID                 int        `json:"id"`
+	TeamName           string     `json:"team_name"`
+	Category           string     `json:"category"`
+	ContactName        string     `json:"contact_name"`
+	Phone              string     `json:"phone"`
+	PitchAddress       string     `json:"pitch_address"`
+	VerificationStatus string     `json:"verification_status"`
+	StateID            int        `json:"state_id"`
+	LGAID              int        `json:"lga_id"`
+	ApprovedAt         *time.Time `json:"approved_at"`
+	ExpiryDate         *time.Time `json:"expiry_date"`
+	RejectionReason    *string    `json:"rejection_reason"`
+	RejectedAt         *time.Time `json:"rejected_at"`
+	ResubmitDeadline   *time.Time `json:"resubmit_deadline"`
 }
 
 func GetTeams(w http.ResponseWriter, r *http.Request) {
@@ -36,11 +37,11 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	rows, err := conn.Query(
 		context.Background(),
 		`SELECT id, team_name, category, contact_name, phone,
-        pitch_address, verification_status, state_id, lga_id,
-        approved_at, expiry_date, rejection_reason,
-        rejected_at, resubmit_deadline
- FROM teams
- ORDER BY id`,
+			pitch_address, verification_status, state_id, lga_id,
+			approved_at, expiry_date, rejection_reason,
+			rejected_at, resubmit_deadline
+		FROM teams
+		ORDER BY id`,
 	)
 	if err != nil {
 		http.Error(w, "Failed to get teams", http.StatusInternalServerError)
@@ -53,22 +54,22 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var team Team
 
-	err := rows.Scan(
-	&team.ID,
-	&team.TeamName,
-	&team.Category,
-	&team.ContactName,
-	&team.Phone,
-	&team.PitchAddress,
-	&team.VerificationStatus,
-	&team.StateID,
-	&team.LGAID,
-	&team.ApprovedAt,
-	&team.ExpiryDate,
-	&team.RejectionReason,
-	&team.RejectedAt,
-	&team.ResubmitDeadline,
-)
+		err := rows.Scan(
+			&team.ID,
+			&team.TeamName,
+			&team.Category,
+			&team.ContactName,
+			&team.Phone,
+			&team.PitchAddress,
+			&team.VerificationStatus,
+			&team.StateID,
+			&team.LGAID,
+			&team.ApprovedAt,
+			&team.ExpiryDate,
+			&team.RejectionReason,
+			&team.RejectedAt,
+			&team.ResubmitDeadline,
+		)
 		if err != nil {
 			http.Error(w, "Failed to read team", http.StatusInternalServerError)
 			return
@@ -190,6 +191,56 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Team created successfully",
+	})
+}
+
+func ApproveTeam(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		TeamID int `json:"team_id"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if request.TeamID <= 0 {
+		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	result, err := conn.Exec(
+		context.Background(),
+		`UPDATE teams
+		SET verification_status = 'VERIFIED',
+			approved_at = NOW(),
+			expiry_date = NOW() + INTERVAL '1 year'
+		WHERE id = $1`,
+		request.TeamID,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to approve team", http.StatusInternalServerError)
+		return
+	}
+
+	if result.RowsAffected() == 0 {
+		http.Error(w, "Team not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Team verified successfully",
 	})
 }
 
