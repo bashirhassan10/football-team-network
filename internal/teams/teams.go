@@ -15,6 +15,7 @@ type Team struct {
 	Category           string     `json:"category"`
 	ContactName        string     `json:"contact_name"`
 	Phone              string     `json:"phone"`
+	Email              string     `json:"email"`
 	PitchAddress       string     `json:"pitch_address"`
 	VerificationStatus string     `json:"verification_status"`
 	StateID            int        `json:"state_id"`
@@ -36,7 +37,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := conn.Query(
 		context.Background(),
-		`SELECT id, team_name, category, contact_name, phone,
+		`SELECT id, team_name, category, contact_name, phone, email,
 			pitch_address, verification_status, state_id, lga_id,
 			approved_at, expiry_date, rejection_reason,
 			rejected_at, resubmit_deadline
@@ -60,6 +61,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.Category,
 			&team.ContactName,
 			&team.Phone,
+			&team.Email,
 			&team.PitchAddress,
 			&team.VerificationStatus,
 			&team.StateID,
@@ -109,6 +111,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 
 	if team.Phone == "" {
 		http.Error(w, "Phone number is required", http.StatusBadRequest)
+		return
+	}
+
+	if team.Email == "" {
+		http.Error(w, "Email is required", http.StatusBadRequest)
 		return
 	}
 
@@ -168,15 +175,17 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 			category,
 			contact_name,
 			phone,
+			email,
 			pitch_address,
 			state_id,
 			lga_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		team.TeamName,
 		team.Category,
 		team.ContactName,
 		team.Phone,
+		team.Email,
 		team.PitchAddress,
 		team.StateID,
 		team.LGAID,

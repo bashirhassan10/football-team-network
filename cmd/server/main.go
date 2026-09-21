@@ -26,13 +26,20 @@ func main() {
 	fmt.Println("Database connected successfully!")
 
 	http.HandleFunc("/", homeHandler)
+
+	// States and LGAs
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
+
+	// Teams
 	http.HandleFunc("/api/teams", teams.HandleTeams)
 	http.HandleFunc("/api/teams/approve", teams.ApproveTeam)
 	http.HandleFunc("/api/teams/reject", teams.RejectTeam)
 	http.HandleFunc("/api/teams/submit-review", teams.SubmitForReview)
+
+	// Payments
 	http.HandleFunc("/api/payments", payments.CreatePayment)
+	http.HandleFunc("/api/payments/verify", payments.VerifyPayment)
 
 	fmt.Println("Server running on http://localhost:8080")
 
