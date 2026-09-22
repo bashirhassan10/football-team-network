@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+    "football-team-network/internal/admin"
 	"football-team-network/internal/database"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
@@ -33,8 +34,8 @@ func main() {
 
 	// Teams
 	http.HandleFunc("/api/teams", teams.HandleTeams)
-	http.HandleFunc("/api/teams/approve", teams.ApproveTeam)
-	http.HandleFunc("/api/teams/reject", teams.RejectTeam)
+	http.HandleFunc("/api/teams/approve", admin.Auth(teams.ApproveTeam))
+    http.HandleFunc("/api/teams/reject", admin.Auth(teams.RejectTeam))
 	http.HandleFunc("/api/teams/submit-review", teams.SubmitForReview)
 
 	// Payments
