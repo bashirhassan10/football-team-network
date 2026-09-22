@@ -45,11 +45,11 @@ type PaystackVerifyResponse struct {
 }
 
 func CreatePayment(w http.ResponseWriter, r *http.Request) {
-
 	if r.Method != http.MethodPost {
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	return
-}
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
@@ -126,6 +126,11 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
+		return
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		http.Error(w, "Failed to read Paystack response", http.StatusInternalServerError)
@@ -178,11 +183,11 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 }
 
 func VerifyPayment(w http.ResponseWriter, r *http.Request) {
-	
 	if r.Method != http.MethodPost {
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	return
-}
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	var request struct {
 		Reference string `json:"reference"`
 	}
@@ -227,6 +232,11 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
+		return
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		http.Error(w, "Failed to read Paystack response", http.StatusInternalServerError)
@@ -243,6 +253,7 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 
 	if !paystackResponse.Status ||
 		paystackResponse.Data.Status != "success" ||
+		paystackResponse.Data.Reference != request.Reference ||
 		paystackResponse.Data.Amount != 500000 ||
 		paystackResponse.Data.Currency != "NGN" {
 
