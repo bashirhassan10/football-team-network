@@ -446,3 +446,22 @@ func HandleTeams(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+func ExpireVerifiedTeams() error {
+	conn, err := database.Connect()
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+
+	_, err = conn.Exec(
+		context.Background(),
+		`UPDATE teams
+		SET verification_status = 'EXPIRED'
+		WHERE verification_status = 'VERIFIED'
+		AND expiry_date IS NOT NULL
+		AND expiry_date <= NOW()`,
+	)
+
+	return err
+}
