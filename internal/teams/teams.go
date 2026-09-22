@@ -325,7 +325,8 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 			rejection_reason = NULL,
 			rejected_at = NULL,
 			resubmit_deadline = NULL
-		WHERE id = $1`,
+		WHERE id = $1
+		AND verification_status = 'PENDING_REVIEW'`,
 		request.TeamID,
 	)
 
@@ -335,7 +336,11 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if result.RowsAffected() == 0 {
-		http.Error(w, "Team not found", http.StatusNotFound)
+		http.Error(
+			w,
+			"Team cannot be approved from its current status",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -384,7 +389,8 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 			resubmit_deadline = NOW() + INTERVAL '7 days',
 			approved_at = NULL,
 			expiry_date = NULL
-		WHERE id = $2`,
+		WHERE id = $2
+		AND verification_status = 'PENDING_REVIEW'`,
 		request.Reason,
 		request.TeamID,
 	)
@@ -395,7 +401,11 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if result.RowsAffected() == 0 {
-		http.Error(w, "Team not found", http.StatusNotFound)
+		http.Error(
+			w,
+			"Team cannot be rejected from its current status",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
