@@ -3,6 +3,9 @@ package payments
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -37,6 +40,16 @@ type PaystackVerifyResponse struct {
 	Status  bool   `json:"status"`
 	Message string `json:"message"`
 	Data    struct {
+		Status    string `json:"status"`
+		Reference string `json:"reference"`
+		Amount    int    `json:"amount"`
+		Currency  string `json:"currency"`
+	} `json:"data"`
+}
+
+type PaystackWebhookEvent struct {
+	Event string `json:"event"`
+	Data  struct {
 		Status    string `json:"status"`
 		Reference string `json:"reference"`
 		Amount    int    `json:"amount"`
@@ -293,4 +306,89 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Payment verified successfully",
 	})
+}
+
+func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Failed to read webhook", http.StatusBadRequest)
+		return
+	}
+
+	secretKey := os.Getenv("PAYSTACK_SECRET_KEY")
+	if secretKey == "" {
+		http.Error(w, "Paystack is not configured", http.StatusInternalServerError)
+		return
+	}
+
+	// Verify Paystack signature
+	hash := hmac.New(sha512.New, []byte(secretKey))
+	hash.Write(body)
+
+	expectedSignature := hex.EncodeToString(hash.Sum(nil))
+	paystackSignature := r.Header.Get("X-Paystack-Signature")
+
+	if !hmac.Equal([]byte(expectedSignature), []byte(paystackSignature)) {
+		http.Error(w, "Invalid webhook signature", http.StatusUnauthorized)
+		return
+	}
+
+	// Read webhook event
+	var event PaystackWebhookEvent
+
+	err = json.Unmarshal(body, &event)
+	if err != nil {
+		http.Error(w, "Invalid webhook data", http.StatusBadRequest)
+		return
+	}
+
+	// Ignore events that are not successful charges
+	if event.Event != "charge.success" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	// Verify payment details
+	if event.Data.Status != "success" ||
+		event.Data.Reference == "" ||
+		event.Data.Amount != 500000 ||
+		event.Data.Currency != "NGN" {
+
+		http.Error(w, "Invalid payment data", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	// Mark the payment as successful.
+	// Only a payment already created by our system can be updated.
+	_, err = conn.Exec(
+		context.Background(),
+		`UPDATE payments
+		SET status = 'SUCCESS',
+			paid_at = COALESCE(paid_at, NOW())
+		WHERE payment_reference = $1
+		AND amount = $2
+		AND currency = $3`,
+		event.Data.Reference,
+		5000,
+		"NGN",
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to update payment", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 }

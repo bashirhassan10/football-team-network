@@ -41,6 +41,7 @@ func main() {
 	// Payments
 	http.HandleFunc("/api/payments", payments.CreatePayment)
 	http.HandleFunc("/api/payments/verify", payments.VerifyPayment)
+	http.HandleFunc("/api/payments/webhook", payments.PaystackWebhook)
 
 	fmt.Println("Server running on http://localhost:8080")
 
