@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"football-team-network/internal/admin"
 	"football-team-network/internal/database"
@@ -26,12 +27,25 @@ func main() {
 
 	fmt.Println("Database connected successfully!")
 
-	// Expire teams whose verification has passed one year
+	// Check expired teams when server starts
 	err = teams.ExpireVerifiedTeams()
 	if err != nil {
 		fmt.Println("Failed to expire verified teams:", err)
 		return
 	}
+
+	// Check expired teams every 1 hour
+	go func() {
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+
+		for range ticker.C {
+			err := teams.ExpireVerifiedTeams()
+			if err != nil {
+				fmt.Println("Failed to expire verified teams:", err)
+			}
+		}
+	}()
 
 	// Home
 	http.HandleFunc("/", homeHandler)
