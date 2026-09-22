@@ -255,6 +255,8 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Submit team for review.
+	// REJECTED teams can only resubmit within 7 days.
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE teams
@@ -265,7 +267,14 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 			rejected_at = NULL,
 			resubmit_deadline = NULL
 		WHERE id = $1
-		AND verification_status IN ('UNVERIFIED', 'REJECTED')`,
+		AND (
+			verification_status = 'UNVERIFIED'
+			OR (
+				verification_status = 'REJECTED'
+				AND resubmit_deadline IS NOT NULL
+				AND resubmit_deadline >= NOW()
+			)
+		)`,
 		request.TeamID,
 	)
 
@@ -281,7 +290,7 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	if result.RowsAffected() == 0 {
 		http.Error(
 			w,
-			"Team cannot be submitted for review from its current status",
+			"Team cannot be submitted for review from its current status or resubmission deadline has passed",
 			http.StatusBadRequest,
 		)
 		return
