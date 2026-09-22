@@ -205,6 +205,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func SubmitForReview(w http.ResponseWriter, r *http.Request) {
+	
+	if r.Method != http.MethodPost {
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	return
+}
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
@@ -303,14 +308,13 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func ApproveTeam(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		TeamID int `json:"team_id"`
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
-	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return
+	var request struct {
+		TeamID int `json:"team_id"`
 	}
 
 	if request.TeamID <= 0 {
@@ -361,6 +365,11 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func RejectTeam(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPost {
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	return
+}
 	var request struct {
 		TeamID int    `json:"team_id"`
 		Reason string `json:"reason"`

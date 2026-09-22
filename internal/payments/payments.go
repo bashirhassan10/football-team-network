@@ -45,6 +45,11 @@ type PaystackVerifyResponse struct {
 }
 
 func CreatePayment(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPost {
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	return
+}
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
@@ -173,6 +178,11 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 }
 
 func VerifyPayment(w http.ResponseWriter, r *http.Request) {
+	
+	if r.Method != http.MethodPost {
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	return
+}
 	var request struct {
 		Reference string `json:"reference"`
 	}
