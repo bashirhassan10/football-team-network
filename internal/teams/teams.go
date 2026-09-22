@@ -227,6 +227,34 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
+	// Check if the team has a successful payment
+	var hasSuccessfulPayment bool
+
+	err = conn.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM payments
+			WHERE team_id = $1
+			AND status = 'SUCCESS'
+		)`,
+		request.TeamID,
+	).Scan(&hasSuccessfulPayment)
+
+	if err != nil {
+		http.Error(w, "Failed to check payment", http.StatusInternalServerError)
+		return
+	}
+
+	if !hasSuccessfulPayment {
+		http.Error(
+			w,
+			"Successful payment is required before verification review",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE teams
@@ -265,7 +293,6 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		"message": "Team submitted for review successfully",
 	})
 }
-
 func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		TeamID int `json:"team_id"`
