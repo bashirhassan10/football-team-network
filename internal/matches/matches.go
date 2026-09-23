@@ -2,6 +2,7 @@ package matches
 
 import (
 	"context"
+	"strconv"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -508,4 +509,81 @@ func ExpirePendingMatches() error {
 	)
 
 	return err
+}
+
+func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	teamIDString := r.URL.Query().Get("team_id")
+
+	teamID, err := strconv.Atoi(teamIDString)
+	if err != nil || teamID <= 0 {
+		http.Error(w, "Valid team ID is required", http.StatusBadRequest)
+		return
+	}
+
+	verified, err := teams.IsTeamVerified(teamID)
+	if err != nil {
+		http.Error(w, "Failed to check team", http.StatusInternalServerError)
+		return
+	}
+
+	if !verified {
+		http.Error(w, "Team must be verified", http.StatusForbidden)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	rows, err := conn.Query(
+		context.Background(),
+		`SELECT id, sender_team_id, receiver_team_id, match_date,
+		        location, message, status, created_at, updated_at
+		 FROM match_requests
+		 WHERE sender_team_id = $1 OR receiver_team_id = $1
+		 ORDER BY created_at DESC`,
+		teamID,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to get match requests", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	var matchRequests []MatchRequest
+
+	for rows.Next() {
+		var match MatchRequest
+
+		err := rows.Scan(
+			&match.ID,
+			&match.SenderTeamID,
+			&match.ReceiverTeamID,
+			&match.MatchDate,
+			&match.Location,
+			&match.Message,
+			&match.Status,
+			&match.CreatedAt,
+			&match.UpdatedAt,
+		)
+
+		if err != nil {
+			http.Error(w, "Failed to read match request", http.StatusInternalServerError)
+			return
+		}
+
+		matchRequests = append(matchRequests, match)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(matchRequests)
 }

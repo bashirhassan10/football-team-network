@@ -71,6 +71,7 @@ func main() {
 	http.HandleFunc("/api/matches/decline", matches.DeclineMatchRequest)
 	http.HandleFunc("/api/matches/cancel", matches.CancelMatchRequest)
 	http.HandleFunc("/api/matches/complete", matches.CompleteMatchRequest)
+	http.HandleFunc("/api/matches/team", matches.GetTeamMatches)
 
 	// Payments
 	// Payments
