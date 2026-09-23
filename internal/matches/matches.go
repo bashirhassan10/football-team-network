@@ -490,3 +490,22 @@ func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 		"message": "Match request completed successfully",
 	})
 }
+
+func ExpirePendingMatches() error {
+	conn, err := database.Connect()
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+
+	_, err = conn.Exec(
+		context.Background(),
+		`UPDATE match_requests
+		SET status = 'EXPIRED',
+		    updated_at = NOW()
+		WHERE status = 'PENDING'
+		AND match_date <= NOW()`,
+	)
+
+	return err
+}

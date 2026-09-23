@@ -33,6 +33,11 @@ func main() {
 		fmt.Println("Failed to expire verified teams:", err)
 		return
 	}
+	err = matches.ExpirePendingMatches()
+    if err != nil {
+	   fmt.Println("Failed to expire pending matches:", err)
+	   return
+    }
 
 	// Check expired teams every 1 hour
 	go func() {
