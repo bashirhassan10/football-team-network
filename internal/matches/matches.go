@@ -180,3 +180,99 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		"message": "Match request created successfully",
 	})
 }
+
+func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+		ReceiverTeamID int `json:"receiver_team_id"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if request.MatchRequestID <= 0 || request.ReceiverTeamID <= 0 {
+		http.Error(
+			w,
+			"Match request ID and receiver team ID are required",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	// Receiver must be verified
+	receiverVerified, err := teams.IsTeamVerified(request.ReceiverTeamID)
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to check receiver team",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	if !receiverVerified {
+		http.Error(
+			w,
+			"Receiver team must be verified",
+			http.StatusForbidden,
+		)
+		return
+	}
+
+	// Connect to database
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	// Only the receiver can accept a pending request
+	result, err := conn.Exec(
+		context.Background(),
+		`UPDATE match_requests
+		SET status = 'ACCEPTED',
+		    updated_at = NOW()
+		WHERE id = $1
+		AND receiver_team_id = $2
+		AND status = 'PENDING'`,
+		request.MatchRequestID,
+		request.ReceiverTeamID,
+	)
+
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to accept match request",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	if result.RowsAffected() == 0 {
+		http.Error(
+			w,
+			"Match request not found, already processed, or receiver team is incorrect",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Match request accepted successfully",
+	})
+}
