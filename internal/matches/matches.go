@@ -1,0 +1,182 @@
+package matches
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"football-team-network/internal/database"
+	"football-team-network/internal/teams"
+)
+
+type MatchRequest struct {
+	ID             int        `json:"id"`
+	SenderTeamID   int        `json:"sender_team_id"`
+	ReceiverTeamID int        `json:"receiver_team_id"`
+	MatchDate      time.Time  `json:"match_date"`
+	Location       string     `json:"location"`
+	Message        string     `json:"message"`
+	Status         string     `json:"status"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      *time.Time `json:"updated_at"`
+}
+
+func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var request struct {
+		SenderTeamID   int    `json:"sender_team_id"`
+		ReceiverTeamID int    `json:"receiver_team_id"`
+		MatchDate      string `json:"match_date"`
+		Location       string `json:"location"`
+		Message        string `json:"message"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	// Validate team IDs
+	if request.SenderTeamID <= 0 || request.ReceiverTeamID <= 0 {
+		http.Error(
+			w,
+			"Sender and receiver team IDs are required",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	// Team cannot send request to itself
+	if request.SenderTeamID == request.ReceiverTeamID {
+		http.Error(
+			w,
+			"A team cannot send a match request to itself",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	// Check sender verification
+	senderVerified, err := teams.IsTeamVerified(request.SenderTeamID)
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to check sender team",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	if !senderVerified {
+		http.Error(
+			w,
+			"Sender team must be verified",
+			http.StatusForbidden,
+		)
+		return
+	}
+
+	// Check receiver verification
+	receiverVerified, err := teams.IsTeamVerified(request.ReceiverTeamID)
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to check receiver team",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	if !receiverVerified {
+		http.Error(
+			w,
+			"Receiver team must be verified",
+			http.StatusForbidden,
+		)
+		return
+	}
+
+	// Validate match date
+	matchDate, err := time.Parse(time.RFC3339, request.MatchDate)
+	if err != nil {
+		http.Error(
+			w,
+			"Invalid match date",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	if matchDate.Before(time.Now()) {
+		http.Error(
+			w,
+			"Match date must be in the future",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	// Validate location
+	if request.Location == "" {
+		http.Error(
+			w,
+			"Match location is required",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	// Connect to database
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	// Save match request
+	_, err = conn.Exec(
+		context.Background(),
+		`INSERT INTO match_requests (
+			sender_team_id,
+			receiver_team_id,
+			match_date,
+			location,
+			message,
+			status
+		)
+		VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+		request.SenderTeamID,
+		request.ReceiverTeamID,
+		matchDate,
+		request.Location,
+		request.Message,
+	)
+
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to create match request",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	// Success response
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Match request created successfully",
+	})
+}

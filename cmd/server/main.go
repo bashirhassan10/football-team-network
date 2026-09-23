@@ -3,14 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"time"
-
 	"football-team-network/internal/admin"
 	"football-team-network/internal/database"
+	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
 	"football-team-network/internal/teams"
+	"net/http"
+	"time"
 )
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +60,10 @@ func main() {
 	http.HandleFunc("/api/teams/reject", admin.Auth(teams.RejectTeam))
 	http.HandleFunc("/api/teams/submit-review", teams.SubmitForReview)
 
+	// Matches
+	http.HandleFunc("/api/matches", matches.CreateMatchRequest)
+
+	// Payments
 	// Payments
 	http.HandleFunc("/api/payments", payments.CreatePayment)
 	http.HandleFunc("/api/payments/verify", payments.VerifyPayment)
