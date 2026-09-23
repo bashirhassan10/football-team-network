@@ -349,3 +349,76 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		"message": "Match request declined successfully",
 	})
 }
+
+func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+		SenderTeamID   int `json:"sender_team_id"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if request.MatchRequestID <= 0 || request.SenderTeamID <= 0 {
+		http.Error(w, "Match request ID and sender team ID are required", http.StatusBadRequest)
+		return
+	}
+
+	senderVerified, err := teams.IsTeamVerified(request.SenderTeamID)
+	if err != nil {
+		http.Error(w, "Failed to check sender team", http.StatusInternalServerError)
+		return
+	}
+
+	if !senderVerified {
+		http.Error(w, "Sender team must be verified", http.StatusForbidden)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	result, err := conn.Exec(
+		context.Background(),
+		`UPDATE match_requests
+		SET status = 'CANCELLED',
+		    updated_at = NOW()
+		WHERE id = $1
+		AND sender_team_id = $2
+		AND status = 'PENDING'`,
+		request.MatchRequestID,
+		request.SenderTeamID,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to cancel match request", http.StatusInternalServerError)
+		return
+	}
+
+	if result.RowsAffected() == 0 {
+		http.Error(
+			w,
+			"Match request not found, already processed, or sender team is incorrect",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Match request cancelled successfully",
+	})
+}
