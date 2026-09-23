@@ -465,3 +465,32 @@ func ExpireVerifiedTeams() error {
 
 	return err
 }
+
+func IsTeamVerified(teamID int) (bool, error) {
+	conn, err := database.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close(context.Background())
+
+	var verified bool
+
+	err = conn.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM teams
+			WHERE id = $1
+			AND verification_status = 'VERIFIED'
+			AND expiry_date IS NOT NULL
+			AND expiry_date > NOW()
+		)`,
+		teamID,
+	).Scan(&verified)
+
+	if err != nil {
+		return false, err
+	}
+
+	return verified, nil
+}
