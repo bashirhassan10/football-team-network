@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"football-team-network/internal/auth"
@@ -29,58 +31,141 @@ type Team struct {
 	ResubmitDeadline   *time.Time `json:"resubmit_deadline"`
 }
 
+// TeamDirectory contains only information safe for the team directory.
+type TeamDirectory struct {
+	ID                 int    `json:"id"`
+	TeamName           string `json:"team_name"`
+	Category           string `json:"category"`
+	PitchAddress       string `json:"pitch_address"`
+	VerificationStatus string `json:"verification_status"`
+	StateID            int    `json:"state_id"`
+	LGAID              int    `json:"lga_id"`
+}
+
+// GetTeams returns verified teams and supports directory filters.
 func GetTeams(w http.ResponseWriter, r *http.Request) {
+	stateID := r.URL.Query().Get("state_id")
+	lgaID := r.URL.Query().Get("lga_id")
+	category := r.URL.Query().Get("category")
+
+	query := `
+		SELECT
+			id,
+			team_name,
+			category,
+			pitch_address,
+			verification_status,
+			state_id,
+			lga_id
+		FROM teams
+		WHERE verification_status = 'VERIFIED'
+		AND expiry_date IS NOT NULL
+		AND expiry_date > NOW()
+	`
+
+	args := []interface{}{}
+	argNumber := 1
+
+	if stateID != "" {
+		id, err := strconv.Atoi(stateID)
+		if err != nil || id <= 0 {
+			http.Error(w, "Invalid state ID", http.StatusBadRequest)
+			return
+		}
+
+		query += " AND state_id = $" + strconv.Itoa(argNumber)
+		args = append(args, id)
+		argNumber++
+	}
+
+	if lgaID != "" {
+		id, err := strconv.Atoi(lgaID)
+		if err != nil || id <= 0 {
+			http.Error(w, "Invalid LGA ID", http.StatusBadRequest)
+			return
+		}
+
+		query += " AND lga_id = $" + strconv.Itoa(argNumber)
+		args = append(args, id)
+		argNumber++
+	}
+
+	if category != "" {
+		if category != "Academy" && category != "Normal Team" {
+			http.Error(
+				w,
+				"Category must be Academy or Normal Team",
+				http.StatusBadRequest,
+			)
+			return
+		}
+
+		query += " AND category = $" + strconv.Itoa(argNumber)
+		args = append(args, category)
+		argNumber++
+	}
+
+	query += " ORDER BY team_name"
+
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
 
 	rows, err := conn.Query(
 		context.Background(),
-		`SELECT id, team_name, category, contact_name, phone, email,
-			pitch_address, verification_status, state_id, lga_id,
-			approved_at, expiry_date, rejection_reason,
-			rejected_at, resubmit_deadline
-		FROM teams
-		ORDER BY id`,
+		query,
+		args...,
 	)
 	if err != nil {
-		http.Error(w, "Failed to get teams", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to get teams",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer rows.Close()
 
-	var teams []Team
+	teams := []TeamDirectory{}
 
 	for rows.Next() {
-		var team Team
+		var team TeamDirectory
 
 		err := rows.Scan(
 			&team.ID,
 			&team.TeamName,
 			&team.Category,
-			&team.ContactName,
-			&team.Phone,
-			&team.Email,
 			&team.PitchAddress,
 			&team.VerificationStatus,
 			&team.StateID,
 			&team.LGAID,
-			&team.ApprovedAt,
-			&team.ExpiryDate,
-			&team.RejectionReason,
-			&team.RejectedAt,
-			&team.ResubmitDeadline,
 		)
-
 		if err != nil {
-			http.Error(w, "Failed to read team", http.StatusInternalServerError)
+			http.Error(
+				w,
+				"Failed to read team",
+				http.StatusInternalServerError,
+			)
 			return
 		}
 
 		teams = append(teams, team)
+	}
+
+	if err := rows.Err(); err != nil {
+		http.Error(
+			w,
+			"Failed to read teams",
+			http.StatusInternalServerError,
+		)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -96,13 +181,23 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	team.TeamName = strings.TrimSpace(team.TeamName)
+	team.ContactName = strings.TrimSpace(team.ContactName)
+	team.Phone = strings.TrimSpace(team.Phone)
+	team.Email = strings.TrimSpace(team.Email)
+	team.PitchAddress = strings.TrimSpace(team.PitchAddress)
+
 	if team.TeamName == "" {
 		http.Error(w, "Team name is required", http.StatusBadRequest)
 		return
 	}
 
 	if team.Category != "Academy" && team.Category != "Normal Team" {
-		http.Error(w, "Category must be Academy or Normal Team", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Category must be Academy or Normal Team",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -120,19 +215,18 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Email is required", http.StatusBadRequest)
 		return
 	}
+
 	if team.Password == "" {
 		http.Error(w, "Password is required", http.StatusBadRequest)
 		return
 	}
 
 	if len(team.Password) < 8 {
-		http.Error(w, "Password must be at least 8 characters", http.StatusBadRequest)
-		return
-	}
-
-	hashedPassword, err := auth.HashPassword(team.Password)
-	if err != nil {
-		http.Error(w, "Failed to secure password", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Password must be at least 8 characters",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -151,9 +245,23 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	hashedPassword, err := auth.HashPassword(team.Password)
+	if err != nil {
+		http.Error(
+			w,
+			"Failed to secure password",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
@@ -165,14 +273,19 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		`SELECT EXISTS(
 			SELECT 1
 			FROM lgas
-			WHERE id = $1 AND state_id = $2
+			WHERE id = $1
+			AND state_id = $2
 		)`,
 		team.LGAID,
 		team.StateID,
 	).Scan(&lgaExists)
 
 	if err != nil {
-		http.Error(w, "Failed to validate LGA", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to validate LGA",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -188,17 +301,17 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	_, err = conn.Exec(
 		context.Background(),
 		`INSERT INTO teams (
-		team_name,
-		category,
-		contact_name,
-		phone,
-		email,
-		password_hash,
-		pitch_address,
-		state_id,
-		lga_id
-	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			team_name,
+			category,
+			contact_name,
+			phone,
+			email,
+			password_hash,
+			pitch_address,
+			state_id,
+			lga_id
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		team.TeamName,
 		team.Category,
 		team.ContactName,
@@ -209,8 +322,13 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		team.StateID,
 		team.LGAID,
 	)
+
 	if err != nil {
-		http.Error(w, "Failed to create team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to create team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -223,34 +341,49 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func SubmitForReview(w http.ResponseWriter, r *http.Request) {
-
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(
+			w,
+			"Method not allowed",
+			http.StatusMethodNotAllowed,
+		)
 		return
 	}
+
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
 
 	err := json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Invalid request body",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	if request.TeamID <= 0 {
-		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Team ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
 
-	// Check if the team has a successful payment
 	var hasSuccessfulPayment bool
 
 	err = conn.QueryRow(
@@ -265,7 +398,11 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	).Scan(&hasSuccessfulPayment)
 
 	if err != nil {
-		http.Error(w, "Failed to check payment", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to check payment",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -278,8 +415,6 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Submit team for review.
-	// REJECTED teams can only resubmit within 7 days.
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE teams
@@ -325,9 +460,14 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		"message": "Team submitted for review successfully",
 	})
 }
+
 func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(
+			w,
+			"Method not allowed",
+			http.StatusMethodNotAllowed,
+		)
 		return
 	}
 
@@ -335,14 +475,32 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 		TeamID int `json:"team_id"`
 	}
 
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(
+			w,
+			"Invalid request body",
+			http.StatusBadRequest,
+		)
+		return
+	}
+
 	if request.TeamID <= 0 {
-		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Team ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
@@ -362,7 +520,11 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to approve team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to approve team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -383,11 +545,15 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func RejectTeam(w http.ResponseWriter, r *http.Request) {
-
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(
+			w,
+			"Method not allowed",
+			http.StatusMethodNotAllowed,
+		)
 		return
 	}
+
 	var request struct {
 		TeamID int    `json:"team_id"`
 		Reason string `json:"reason"`
@@ -395,23 +561,41 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 
 	err := json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Invalid request body",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
+	request.Reason = strings.TrimSpace(request.Reason)
+
 	if request.TeamID <= 0 {
-		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Team ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	if request.Reason == "" {
-		http.Error(w, "Rejection reason is required", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Rejection reason is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
@@ -432,7 +616,11 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to reject team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to reject team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -461,7 +649,11 @@ func HandleTeams(w http.ResponseWriter, r *http.Request) {
 		CreateTeam(w, r)
 
 	default:
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(
+			w,
+			"Method not allowed",
+			http.StatusMethodNotAllowed,
+		)
 	}
 }
 
