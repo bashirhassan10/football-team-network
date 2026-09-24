@@ -122,11 +122,6 @@ func main() {
 
 	// Authentication
 	http.HandleFunc(
-		"/api/auth/set-password",
-		auth.SetPassword,
-	)
-
-	http.HandleFunc(
 		"/api/auth/login",
 		auth.Login,
 	)

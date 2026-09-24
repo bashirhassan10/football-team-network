@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"football-team-network/internal/auth"
 	"football-team-network/internal/database"
 )
 
@@ -16,6 +17,7 @@ type Team struct {
 	ContactName        string     `json:"contact_name"`
 	Phone              string     `json:"phone"`
 	Email              string     `json:"email"`
+	Password           string     `json:"password"`
 	PitchAddress       string     `json:"pitch_address"`
 	VerificationStatus string     `json:"verification_status"`
 	StateID            int        `json:"state_id"`
@@ -118,6 +120,21 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Email is required", http.StatusBadRequest)
 		return
 	}
+	if team.Password == "" {
+		http.Error(w, "Password is required", http.StatusBadRequest)
+		return
+	}
+
+	if len(team.Password) < 8 {
+		http.Error(w, "Password must be at least 8 characters", http.StatusBadRequest)
+		return
+	}
+
+	hashedPassword, err := auth.HashPassword(team.Password)
+	if err != nil {
+		http.Error(w, "Failed to secure password", http.StatusInternalServerError)
+		return
+	}
 
 	if team.PitchAddress == "" {
 		http.Error(w, "Pitch address is required", http.StatusBadRequest)
@@ -171,26 +188,27 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	_, err = conn.Exec(
 		context.Background(),
 		`INSERT INTO teams (
-			team_name,
-			category,
-			contact_name,
-			phone,
-			email,
-			pitch_address,
-			state_id,
-			lga_id
-		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		team_name,
+		category,
+		contact_name,
+		phone,
+		email,
+		password_hash,
+		pitch_address,
+		state_id,
+		lga_id
+	)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		team.TeamName,
 		team.Category,
 		team.ContactName,
 		team.Phone,
 		team.Email,
+		hashedPassword,
 		team.PitchAddress,
 		team.StateID,
 		team.LGAID,
 	)
-
 	if err != nil {
 		http.Error(w, "Failed to create team", http.StatusInternalServerError)
 		return
@@ -205,11 +223,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func SubmitForReview(w http.ResponseWriter, r *http.Request) {
-	
+
 	if r.Method != http.MethodPost {
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	return
-}
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
@@ -367,9 +385,9 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 func RejectTeam(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	return
-}
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	var request struct {
 		TeamID int    `json:"team_id"`
 		Reason string `json:"reason"`
