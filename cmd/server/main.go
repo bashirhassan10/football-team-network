@@ -3,14 +3,16 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"time"
+
 	"football-team-network/internal/admin"
+	"football-team-network/internal/auth"
 	"football-team-network/internal/database"
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
 	"football-team-network/internal/teams"
-	"net/http"
-	"time"
 )
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -18,6 +20,7 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// Connect to database
 	conn, err := database.Connect()
 	if err != nil {
 		fmt.Println("Database connection failed:", err)
@@ -33,21 +36,30 @@ func main() {
 		fmt.Println("Failed to expire verified teams:", err)
 		return
 	}
-	err = matches.ExpirePendingMatches()
-    if err != nil {
-	   fmt.Println("Failed to expire pending matches:", err)
-	   return
-    }
 
-	// Check expired teams every 1 hour
+	// Check expired pending matches when server starts
+	err = matches.ExpirePendingMatches()
+	if err != nil {
+		fmt.Println("Failed to expire pending matches:", err)
+		return
+	}
+
+	// Check expirations every 1 hour
 	go func() {
 		ticker := time.NewTicker(1 * time.Hour)
 		defer ticker.Stop()
 
 		for range ticker.C {
+			// Expire verified teams
 			err := teams.ExpireVerifiedTeams()
 			if err != nil {
 				fmt.Println("Failed to expire verified teams:", err)
+			}
+
+			// Expire pending matches
+			err = matches.ExpirePendingMatches()
+			if err != nil {
+				fmt.Println("Failed to expire pending matches:", err)
 			}
 		}
 	}()
@@ -61,28 +73,85 @@ func main() {
 
 	// Teams
 	http.HandleFunc("/api/teams", teams.HandleTeams)
-	http.HandleFunc("/api/teams/approve", admin.Auth(teams.ApproveTeam))
-	http.HandleFunc("/api/teams/reject", admin.Auth(teams.RejectTeam))
-	http.HandleFunc("/api/teams/submit-review", teams.SubmitForReview)
 
-	// Matches
-	http.HandleFunc("/api/matches", matches.CreateMatchRequest)
-	http.HandleFunc("/api/matches/accept", matches.AcceptMatchRequest)
-	http.HandleFunc("/api/matches/decline", matches.DeclineMatchRequest)
-	http.HandleFunc("/api/matches/cancel", matches.CancelMatchRequest)
-	http.HandleFunc("/api/matches/complete", matches.CompleteMatchRequest)
-	http.HandleFunc("/api/matches/team", matches.GetTeamMatches)
+	http.HandleFunc(
+		"/api/teams/approve",
+		admin.Auth(teams.ApproveTeam),
+	)
+
+	http.HandleFunc(
+		"/api/teams/reject",
+		admin.Auth(teams.RejectTeam),
+	)
+
+	http.HandleFunc(
+		"/api/teams/submit-review",
+		teams.SubmitForReview,
+	)
+
+	// Matches - JWT protected
+	http.HandleFunc(
+		"/api/matches",
+		auth.Middleware(matches.CreateMatchRequest),
+	)
+
+	http.HandleFunc(
+		"/api/matches/accept",
+		auth.Middleware(matches.AcceptMatchRequest),
+	)
+
+	http.HandleFunc(
+		"/api/matches/decline",
+		auth.Middleware(matches.DeclineMatchRequest),
+	)
+
+	http.HandleFunc(
+		"/api/matches/cancel",
+		auth.Middleware(matches.CancelMatchRequest),
+	)
+
+	http.HandleFunc(
+		"/api/matches/complete",
+		auth.Middleware(matches.CompleteMatchRequest),
+	)
+
+	http.HandleFunc(
+		"/api/matches/team",
+		auth.Middleware(matches.GetTeamMatches),
+	)
+
+	// Authentication
+	http.HandleFunc(
+		"/api/auth/set-password",
+		auth.SetPassword,
+	)
+
+	http.HandleFunc(
+		"/api/auth/login",
+		auth.Login,
+	)
 
 	// Payments
-	// Payments
-	http.HandleFunc("/api/payments", payments.CreatePayment)
-	http.HandleFunc("/api/payments/verify", payments.VerifyPayment)
-	http.HandleFunc("/api/payments/webhook", payments.PaystackWebhook)
+	http.HandleFunc(
+		"/api/payments",
+		payments.CreatePayment,
+	)
 
+	http.HandleFunc(
+		"/api/payments/verify",
+		payments.VerifyPayment,
+	)
+
+	http.HandleFunc(
+		"/api/payments/webhook",
+		payments.PaystackWebhook,
+	)
+
+	// Start server
 	fmt.Println("Server running on http://localhost:8080")
 
 	err = http.ListenAndServe(":8080", nil)
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Server error:", err)
 	}
 }

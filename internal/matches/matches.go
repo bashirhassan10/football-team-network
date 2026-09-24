@@ -2,9 +2,9 @@ package matches
 
 import (
 	"context"
-	"strconv"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"football-team-network/internal/database"
@@ -29,32 +29,44 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Get sender team ID from JWT context
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
+	}
+
+	senderTeamID, err := strconv.Atoi(teamIDString)
+	if err != nil || senderTeamID <= 0 {
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
+		return
+	}
+
+	// Client only provides receiver and match details.
 	var request struct {
-		SenderTeamID   int    `json:"sender_team_id"`
 		ReceiverTeamID int    `json:"receiver_team_id"`
 		MatchDate      string `json:"match_date"`
 		Location       string `json:"location"`
 		Message        string `json:"message"`
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
+	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	// Validate team IDs
-	if request.SenderTeamID <= 0 || request.ReceiverTeamID <= 0 {
+	if request.ReceiverTeamID <= 0 {
 		http.Error(
 			w,
-			"Sender and receiver team IDs are required",
+			"Receiver team ID is required",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
 	// Team cannot send request to itself
-	if request.SenderTeamID == request.ReceiverTeamID {
+	if senderTeamID == request.ReceiverTeamID {
 		http.Error(
 			w,
 			"A team cannot send a match request to itself",
@@ -64,7 +76,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check sender verification
-	senderVerified, err := teams.IsTeamVerified(request.SenderTeamID)
+	senderVerified, err := teams.IsTeamVerified(senderTeamID)
 	if err != nil {
 		http.Error(
 			w,
@@ -157,7 +169,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 			status
 		)
 		VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
-		request.SenderTeamID,
+		senderTeamID,
 		request.ReceiverTeamID,
 		matchDate,
 		request.Location,
@@ -173,7 +185,6 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Success response
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
@@ -188,28 +199,41 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request struct {
-		MatchRequestID int `json:"match_request_id"`
-		ReceiverTeamID int `json:"receiver_team_id"`
+	// Get logged-in team ID from JWT context
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
+	receiverTeamID, err := strconv.Atoi(teamIDString)
+	if err != nil || receiverTeamID <= 0 {
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
+		return
+	}
+
+	// Client only provides the match request ID
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+	}
+
+	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if request.MatchRequestID <= 0 || request.ReceiverTeamID <= 0 {
+	if request.MatchRequestID <= 0 {
 		http.Error(
 			w,
-			"Match request ID and receiver team ID are required",
+			"Match request ID is required",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
-	// Receiver must be verified
-	receiverVerified, err := teams.IsTeamVerified(request.ReceiverTeamID)
+	// Logged-in receiver must be verified
+	receiverVerified, err := teams.IsTeamVerified(receiverTeamID)
 	if err != nil {
 		http.Error(
 			w,
@@ -240,7 +264,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
-	// Only the receiver can accept a pending request
+	// Only the authenticated receiver can accept a pending request
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE match_requests
@@ -250,7 +274,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND receiver_team_id = $2
 		AND status = 'PENDING'`,
 		request.MatchRequestID,
-		request.ReceiverTeamID,
+		receiverTeamID,
 	)
 
 	if err != nil {
@@ -265,7 +289,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 	if result.RowsAffected() == 0 {
 		http.Error(
 			w,
-			"Match request not found, already processed, or receiver team is incorrect",
+			"Match request not found, already processed, or you are not the receiver",
 			http.StatusBadRequest,
 		)
 		return
@@ -284,40 +308,72 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request struct {
-		MatchRequestID int `json:"match_request_id"`
-		ReceiverTeamID int `json:"receiver_team_id"`
+	// Get logged-in team ID from JWT context
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
+	receiverTeamID, err := strconv.Atoi(teamIDString)
+	if err != nil || receiverTeamID <= 0 {
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
+		return
+	}
+
+	// Client only provides match request ID
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+	}
+
+	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if request.MatchRequestID <= 0 || request.ReceiverTeamID <= 0 {
-		http.Error(w, "Match request ID and receiver team ID are required", http.StatusBadRequest)
+	if request.MatchRequestID <= 0 {
+		http.Error(
+			w,
+			"Match request ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
-	receiverVerified, err := teams.IsTeamVerified(request.ReceiverTeamID)
+	// Logged-in receiver must be verified
+	receiverVerified, err := teams.IsTeamVerified(receiverTeamID)
 	if err != nil {
-		http.Error(w, "Failed to check receiver team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to check receiver team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if !receiverVerified {
-		http.Error(w, "Receiver team must be verified", http.StatusForbidden)
+		http.Error(
+			w,
+			"Receiver team must be verified",
+			http.StatusForbidden,
+		)
 		return
 	}
 
+	// Connect to database
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
 
+	// Only authenticated receiver can decline a pending request
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE match_requests
@@ -327,18 +383,22 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND receiver_team_id = $2
 		AND status = 'PENDING'`,
 		request.MatchRequestID,
-		request.ReceiverTeamID,
+		receiverTeamID,
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to decline match request", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to decline match request",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if result.RowsAffected() == 0 {
 		http.Error(
 			w,
-			"Match request not found, already processed, or receiver team is incorrect",
+			"Match request not found, already processed, or you are not the receiver",
 			http.StatusBadRequest,
 		)
 		return
@@ -357,40 +417,72 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request struct {
-		MatchRequestID int `json:"match_request_id"`
-		SenderTeamID   int `json:"sender_team_id"`
+	// Get logged-in team ID from JWT context
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
+	senderTeamID, err := strconv.Atoi(teamIDString)
+	if err != nil || senderTeamID <= 0 {
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
+		return
+	}
+
+	// Client only provides match request ID
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+	}
+
+	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if request.MatchRequestID <= 0 || request.SenderTeamID <= 0 {
-		http.Error(w, "Match request ID and sender team ID are required", http.StatusBadRequest)
+	if request.MatchRequestID <= 0 {
+		http.Error(
+			w,
+			"Match request ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
-	senderVerified, err := teams.IsTeamVerified(request.SenderTeamID)
+	// Logged-in sender must be verified
+	senderVerified, err := teams.IsTeamVerified(senderTeamID)
 	if err != nil {
-		http.Error(w, "Failed to check sender team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to check sender team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if !senderVerified {
-		http.Error(w, "Sender team must be verified", http.StatusForbidden)
+		http.Error(
+			w,
+			"Sender team must be verified",
+			http.StatusForbidden,
+		)
 		return
 	}
 
+	// Connect to database
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
 
+	// Only authenticated sender can cancel a pending request
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE match_requests
@@ -400,18 +492,22 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND sender_team_id = $2
 		AND status = 'PENDING'`,
 		request.MatchRequestID,
-		request.SenderTeamID,
+		senderTeamID,
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to cancel match request", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to cancel match request",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if result.RowsAffected() == 0 {
 		http.Error(
 			w,
-			"Match request not found, already processed, or sender team is incorrect",
+			"Match request not found, already processed, or you are not the sender",
 			http.StatusBadRequest,
 		)
 		return
@@ -423,47 +519,78 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 		"message": "Match request cancelled successfully",
 	})
 }
-
 func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	var request struct {
-		MatchRequestID int `json:"match_request_id"`
-		TeamID         int `json:"team_id"`
+	// Get logged-in team ID from JWT context
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
+	teamID, err := strconv.Atoi(teamIDString)
+	if err != nil || teamID <= 0 {
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
+		return
+	}
+
+	// Client only provides match request ID
+	var request struct {
+		MatchRequestID int `json:"match_request_id"`
+	}
+
+	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if request.MatchRequestID <= 0 || request.TeamID <= 0 {
-		http.Error(w, "Match request ID and team ID are required", http.StatusBadRequest)
+	if request.MatchRequestID <= 0 {
+		http.Error(
+			w,
+			"Match request ID is required",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
-	teamVerified, err := teams.IsTeamVerified(request.TeamID)
+	// Logged-in team must be verified
+	teamVerified, err := teams.IsTeamVerified(teamID)
 	if err != nil {
-		http.Error(w, "Failed to check team", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to check team",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if !teamVerified {
-		http.Error(w, "Team must be verified", http.StatusForbidden)
+		http.Error(
+			w,
+			"Team must be verified",
+			http.StatusForbidden,
+		)
 		return
 	}
 
+	// Connect to database
 	conn, err := database.Connect()
 	if err != nil {
-		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Database connection failed",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	defer conn.Close(context.Background())
 
+	// Only sender or receiver of an ACCEPTED match can complete it
 	result, err := conn.Exec(
 		context.Background(),
 		`UPDATE match_requests
@@ -473,20 +600,29 @@ func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND (sender_team_id = $2 OR receiver_team_id = $2)
 		AND status = 'ACCEPTED'`,
 		request.MatchRequestID,
-		request.TeamID,
+		teamID,
 	)
 
 	if err != nil {
-		http.Error(w, "Failed to complete match request", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Failed to complete match request",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	if result.RowsAffected() == 0 {
-		http.Error(w, "Match request not found, not accepted, or team is incorrect", http.StatusBadRequest)
+		http.Error(
+			w,
+			"Match request not found, not accepted, or you are not part of this match",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Match request completed successfully",
 	})
@@ -517,11 +653,15 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	teamIDString := r.URL.Query().Get("team_id")
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Team ID not found in token", http.StatusUnauthorized)
+		return
+	}
 
 	teamID, err := strconv.Atoi(teamIDString)
 	if err != nil || teamID <= 0 {
-		http.Error(w, "Valid team ID is required", http.StatusBadRequest)
+		http.Error(w, "Invalid team ID in token", http.StatusUnauthorized)
 		return
 	}
 
