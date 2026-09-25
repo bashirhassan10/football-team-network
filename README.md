@@ -2,7 +2,7 @@
 
 A Go backend for Nigerian football teams and academies to register, complete paid verification, appear in a location based directory, and arrange matches with other verified teams.
 
-> **Status:** Backend MVP in progress. The API handlers and an initial PostgreSQL schema exist. Seed data includes all 36 states, the FCT, and Benue's 23 LGAs; other states' LGAs still need a reviewed dataset before nationwide registration. This is not production ready.
+> **Status:** Backend MVP in progress. The API handlers and an initial PostgreSQL schema exist. Seed data includes all 36 states and the FCT, plus LGAs for Benue (23), Kano (44), and Jigawa (27, including Dutse). Other states' LGAs still need a reviewed dataset before nationwide registration. This is not production ready.
 
 ## How it works
 
@@ -52,8 +52,8 @@ A checked box means code for the feature is present in this branch's baseline, *
 ### Needed before production
 
 - [x] Initial PostgreSQL schema for `teams`, `payments`, `match_requests`, `states`, and `lgas`, with constraints and indexes
-- [x] Re-runnable starter seed for 36 states, FCT, and Benue's 23 LGAs
-- [ ] Complete and verify LGA seed data for the other 35 states and FCT; add a migration tracking/rollback process
+- [x] Re-runnable location seeds for 36 states, FCT, and LGAs in Benue (23), Kano (44), and Jigawa (27)
+- [ ] Complete and verify LGA seed data for the other 33 states and FCT; add a migration tracking/rollback process
 - [ ] Require authenticated team ownership for payment initialization and review submission; review payment verification access and eligibility rules
 - [ ] Tests for registration, auth, authorization, verification state changes, payment/webhook idempotency, and match transitions
 - [ ] CI to run formatting, vetting, tests, and build on each change
@@ -92,13 +92,14 @@ export PAYSTACK_SECRET_KEY='sk_test_replace_me'
 # Create the empty database first, then apply schema and location seed in order.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_initial_schema.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/002_seed_locations.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/003_seed_kano_jigawa_lgas.sql
 
 go run ./cmd/server
 ```
 
 The server listens on `http://localhost:8080`. `GET /` returns a plain text startup message.
 
-Run the schema once on a **new, empty database**. The seed is safe to rerun. These SQL files are not automatically applied by the Go server; use a migration tracking tool before operating an existing production database. Benue is the only state with LGAs in this starter seed. The server checks expiry tables during startup and exits if the schema is missing.
+Run the schema once on a **new, empty database**. The seed is safe to rerun. These SQL files are not automatically applied by the Go server; use a migration tracking tool before operating an existing production database. Benue, Kano, and Jigawa have complete LGA lists in these starter seeds; Dutse belongs to Jigawa. Other states have no LGAs in the seed yet. The server checks expiry tables during startup and exits if the schema is missing.
 
 ### Example requests
 
@@ -157,7 +158,7 @@ Paystack receives `500000` kobo; local payment rows store `5000` naira. Register
 
 ## Roadmap: from first run to production
 
-1. **Reproducible setup:** complete the remaining LGA data and introduce migration tracking and rollback. The initial schema and Benue starter seed are committed.
+1. **Reproducible setup:** complete the remaining LGA data and introduce migration tracking and rollback. The initial schema and Benue, Kano, and Jigawa seeds are committed.
 2. **Secure workflows:** tie payment and review operations to the logged in team; specify renewal and repayment rules. Add meaningful integration tests with a disposable database and mocked Paystack responses.
 3. **Reliable service:** pool database connections, use contexts and timeouts, make webhooks safely repeatable, limit abusive traffic, and expose health checks and logs.
 4. **Release process:** add CI, configuration documentation, container/deployment files, TLS, staging with Paystack test mode, migrations, backups, monitoring, and a rollback plan.
