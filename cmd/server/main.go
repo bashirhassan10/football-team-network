@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"football-team-network/internal/admin"
@@ -155,10 +156,12 @@ func main() {
 	)
 
 	// Start server
-	fmt.Println("Server running on http://localhost:8080")
-
-	err = http.ListenAndServe(":8080", nil)
-	if err != nil {
-		fmt.Println("Server error:", err)
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
 	}
+
+	fmt.Println("Server running on port", port)
+
+	err = http.ListenAndServe(":"+port, nil)
 }
