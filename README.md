@@ -2,7 +2,7 @@
 
 A Go backend for Nigerian football teams and academies to register, complete paid verification, appear in a location based directory, and arrange matches with other verified teams.
 
-> **Status:** Backend MVP in progress. The API handlers exist, but this repository does not yet include database migrations or seed data. A fresh clone cannot run end to end until the PostgreSQL schema and Nigeria state/LGA data are supplied. This is not production ready.
+> **Status:** Backend MVP in progress. The API handlers and an initial PostgreSQL schema exist. Seed data includes all 36 states, the FCT, and Benue's 23 LGAs; other states' LGAs still need a reviewed dataset before nationwide registration. This is not production ready.
 
 ## How it works
 
@@ -28,6 +28,7 @@ A Go backend for Nigerian football teams and academies to register, complete pai
 | `internal/states` | State and LGA lookup |
 | `internal/admin` | Admin key middleware |
 | `internal/database` | PostgreSQL connection |
+| `db/migrations` | Initial schema and starter location seed |
 
 ## Feature checklist
 
@@ -50,7 +51,9 @@ A checked box means code for the feature is present in this branch's baseline, *
 
 ### Needed before production
 
-- [ ] Versioned PostgreSQL migrations for `teams`, `payments`, `match_requests`, `states`, and `lgas`; constraints, indexes, and reproducible Nigeria location seed data
+- [x] Initial PostgreSQL schema for `teams`, `payments`, `match_requests`, `states`, and `lgas`, with constraints and indexes
+- [x] Re-runnable starter seed for 36 states, FCT, and Benue's 23 LGAs
+- [ ] Complete and verify LGA seed data for the other 35 states and FCT; add a migration tracking/rollback process
 - [ ] Require authenticated team ownership for payment initialization and review submission; review payment verification access and eligibility rules
 - [ ] Tests for registration, auth, authorization, verification state changes, payment/webhook idempotency, and match transitions
 - [ ] CI to run formatting, vetting, tests, and build on each change
@@ -85,21 +88,32 @@ export DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/football_team_netwo
 export JWT_SECRET='replace-with-a-long-random-secret'
 export ADMIN_API_KEY='replace-with-a-separate-random-secret'
 export PAYSTACK_SECRET_KEY='sk_test_replace_me'
+
+# Create the empty database first, then apply schema and location seed in order.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_initial_schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/002_seed_locations.sql
+
 go run ./cmd/server
 ```
 
 The server listens on `http://localhost:8080`. `GET /` returns a plain text startup message.
 
-**Database setup is currently manual and undocumented:** there is no schema or seed script in this repository. The server checks expiry tables during startup and exits if they do not exist. Add migrations and seed data before expecting the command above to start successfully on a new database. Do not guess a schema from this README for production.
+Run the schema once on a **new, empty database**. The seed is safe to rerun. These SQL files are not automatically applied by the Go server; use a migration tracking tool before operating an existing production database. Benue is the only state with LGAs in this starter seed. The server checks expiry tables during startup and exits if the schema is missing.
 
 ### Example requests
 
-Once a compatible database exists, register a team (replace the IDs with IDs from your seeded state/LGA tables):
+After applying the SQL, find the correct IDs (do not assume they start at 1):
+
+```sh
+psql "$DATABASE_URL" -c "SELECT s.id AS state_id, l.id AS lga_id FROM states s JOIN lgas l ON l.state_id = s.id WHERE s.name = 'Benue' AND l.name = 'Makurdi';"
+```
+
+Then register a team, replacing `STATE_ID` and `LGA_ID` below with those two numbers:
 
 ```sh
 curl -X POST http://localhost:8080/api/teams \
   -H 'Content-Type: application/json' \
-  -d '{"team_name":"Makurdi FC","category":"Normal Team","contact_name":"Team Manager","phone":"08000000000","email":"team@example.com","password":"change-this-password","pitch_address":"Makurdi","state_id":1,"lga_id":1}'
+  -d '{"team_name":"Makurdi FC","category":"Normal Team","contact_name":"Team Manager","phone":"08000000000","email":"team@example.com","password":"change-this-password","pitch_address":"Makurdi","state_id":STATE_ID,"lga_id":LGA_ID}'
 ```
 
 Then log in and use the returned `token` for match endpoints:
@@ -109,7 +123,7 @@ curl -X POST http://localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"team@example.com","password":"change-this-password"}'
 
-curl 'http://localhost:8080/api/teams?category=Normal%20Team&state_id=1'
+curl 'http://localhost:8080/api/teams?category=Normal%20Team&state_id=STATE_ID'
 ```
 
 The payment and review endpoints currently accept `team_id` in the request body without team authentication. Treat them as development endpoints until ownership authorization is added.
@@ -143,7 +157,7 @@ Paystack receives `500000` kobo; local payment rows store `5000` naira. Register
 
 ## Roadmap: from first run to production
 
-1. **Reproducible setup:** add migrations, constraints, and state/LGA seed data. Make a clean database boot possible from committed files.
+1. **Reproducible setup:** complete the remaining LGA data and introduce migration tracking and rollback. The initial schema and Benue starter seed are committed.
 2. **Secure workflows:** tie payment and review operations to the logged in team; specify renewal and repayment rules. Add meaningful integration tests with a disposable database and mocked Paystack responses.
 3. **Reliable service:** pool database connections, use contexts and timeouts, make webhooks safely repeatable, limit abusive traffic, and expose health checks and logs.
 4. **Release process:** add CI, configuration documentation, container/deployment files, TLS, staging with Paystack test mode, migrations, backups, monitoring, and a rollback plan.
@@ -151,4 +165,4 @@ Paystack receives `500000` kobo; local payment rows store `5000` naira. Register
 
 ## Current limitations
 
-There are no committed migrations, automated tests, CI workflow, frontend, or deployment files in the inspected repository. The expiry jobs run inside the HTTP process at startup and every hour; multiple replicas would each run them. This README describes current code and a path to production, rather than claiming the service is ready to deploy.
+There is an initial schema and starter location seed, but no complete nationwide LGA seed, migration runner, automated tests, CI workflow, frontend, or deployment files. The expiry jobs run inside the HTTP process at startup and every hour; multiple replicas would each run them. This README describes current code and a path to production, rather than claiming the service is ready to deploy.
