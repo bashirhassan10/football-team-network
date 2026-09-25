@@ -1,0 +1,273 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"football-team-network/internal/database"
+)
+
+type Message struct {
+	ID             int       `json:"id"`
+	MatchRequestID int       `json:"match_request_id"`
+	SenderTeamID   int       `json:"sender_team_id"`
+	Message        string    `json:"message"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// SendMessage allows a team to send a message in an accepted match.
+func SendMessage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Get authenticated team ID from JWT middleware.
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Authenticated team not found", http.StatusUnauthorized)
+		return
+	}
+
+	teamID, err := strconv.Atoi(teamIDString)
+	if err != nil || teamID <= 0 {
+		http.Error(w, "Invalid authenticated team", http.StatusUnauthorized)
+		return
+	}
+
+	var request struct {
+		MatchRequestID int    `json:"match_request_id"`
+		Message        string `json:"message"`
+	}
+
+	err = json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	request.Message = strings.TrimSpace(request.Message)
+
+	if request.MatchRequestID <= 0 {
+		http.Error(w, "Match request ID is required", http.StatusBadRequest)
+		return
+	}
+
+	if request.Message == "" {
+		http.Error(w, "Message is required", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	var allowed bool
+
+	err = conn.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM match_requests
+			WHERE id = $1
+			AND status = 'ACCEPTED'
+			AND (
+				sender_team_id = $2
+				OR receiver_team_id = $2
+			)
+		)`,
+		request.MatchRequestID,
+		teamID,
+	).Scan(&allowed)
+
+	if err != nil {
+		http.Error(w, "Failed to check match", http.StatusInternalServerError)
+		return
+	}
+
+	if !allowed {
+		http.Error(
+			w,
+			"Chat is only available to teams in an accepted match",
+			http.StatusForbidden,
+		)
+		return
+	}
+
+	var message Message
+
+	err = conn.QueryRow(
+		context.Background(),
+		`INSERT INTO match_messages (
+			match_request_id,
+			sender_team_id,
+			message
+		)
+		VALUES ($1, $2, $3)
+		RETURNING
+			id,
+			match_request_id,
+			sender_team_id,
+			message,
+			created_at`,
+		request.MatchRequestID,
+		teamID,
+		request.Message,
+	).Scan(
+		&message.ID,
+		&message.MatchRequestID,
+		&message.SenderTeamID,
+		&message.Message,
+		&message.CreatedAt,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to send message", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+
+	json.NewEncoder(w).Encode(message)
+}
+
+// GetMessages returns messages for an accepted match.
+func GetMessages(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok {
+		http.Error(w, "Authenticated team not found", http.StatusUnauthorized)
+		return
+	}
+
+	teamID, err := strconv.Atoi(teamIDString)
+	if err != nil || teamID <= 0 {
+		http.Error(w, "Invalid authenticated team", http.StatusUnauthorized)
+		return
+	}
+
+	matchIDString := r.URL.Query().Get("match_request_id")
+
+	matchID, err := strconv.Atoi(matchIDString)
+	if err != nil || matchID <= 0 {
+		http.Error(w, "Valid match request ID is required", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	var allowed bool
+
+	err = conn.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM match_requests
+			WHERE id = $1
+			AND status = 'ACCEPTED'
+			AND (
+				sender_team_id = $2
+				OR receiver_team_id = $2
+			)
+		)`,
+		matchID,
+		teamID,
+	).Scan(&allowed)
+
+	if err != nil {
+		http.Error(w, "Failed to check match", http.StatusInternalServerError)
+		return
+	}
+
+	if !allowed {
+		http.Error(
+			w,
+			"Chat is only available to teams in an accepted match",
+			http.StatusForbidden,
+		)
+		return
+	}
+
+	rows, err := conn.Query(
+		context.Background(),
+		`SELECT
+			id,
+			match_request_id,
+			sender_team_id,
+			message,
+			created_at
+		FROM match_messages
+		WHERE match_request_id = $1
+		ORDER BY created_at ASC`,
+		matchID,
+	)
+
+	if err != nil {
+		http.Error(w, "Failed to get messages", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	messages := []Message{}
+
+	for rows.Next() {
+		var message Message
+
+		err = rows.Scan(
+			&message.ID,
+			&message.MatchRequestID,
+			&message.SenderTeamID,
+			&message.Message,
+			&message.CreatedAt,
+		)
+
+		if err != nil {
+			http.Error(w, "Failed to read messages", http.StatusInternalServerError)
+			return
+		}
+
+		messages = append(messages, message)
+	}
+
+	if err = rows.Err(); err != nil {
+		http.Error(w, "Failed to read messages", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(messages)
+}
+
+func HandleMessages(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		SendMessage(w, r)
+
+	case http.MethodGet:
+		GetMessages(w, r)
+
+	default:
+		http.Error(
+			w,
+			"Method not allowed",
+			http.StatusMethodNotAllowed,
+		)
+	}
+}

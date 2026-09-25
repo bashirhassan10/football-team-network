@@ -8,6 +8,7 @@ import (
 
 	"football-team-network/internal/admin"
 	"football-team-network/internal/auth"
+	"football-team-network/internal/chat"
 	"football-team-network/internal/database"
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
@@ -72,7 +73,10 @@ func main() {
 	http.HandleFunc("/api/states/", states.GetLGAs)
 
 	// Teams
-	http.HandleFunc("/api/teams", teams.HandleTeams)
+	http.HandleFunc(
+		"/api/teams",
+		teams.HandleTeams,
+	)
 
 	http.HandleFunc(
 		"/api/teams/approve",
@@ -118,6 +122,14 @@ func main() {
 	http.HandleFunc(
 		"/api/matches/team",
 		auth.Middleware(matches.GetTeamMatches),
+	)
+
+	// Private match chat - JWT protected
+	// POST = send message
+	// GET  = get messages
+	http.HandleFunc(
+		"/api/chat/messages",
+		auth.Middleware(chat.HandleMessages),
 	)
 
 	// Authentication
