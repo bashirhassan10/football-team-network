@@ -10,6 +10,7 @@ import (
 	"football-team-network/internal/admin"
 	"football-team-network/internal/auth"
 	"football-team-network/internal/chat"
+	"football-team-network/internal/config"
 	"football-team-network/internal/database"
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
@@ -22,6 +23,12 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// Validate required environment variables
+	if err := config.Validate(); err != nil {
+		fmt.Println("Configuration error:", err)
+		return
+	}
+
 	// Connect to database
 	conn, err := database.Connect()
 	if err != nil {
@@ -32,7 +39,7 @@ func main() {
 
 	fmt.Println("Database connected successfully!")
 
-	// Check expired teams when server starts
+	// Check expired verified teams when server starts
 	err = teams.ExpireVerifiedTeams()
 	if err != nil {
 		fmt.Println("Failed to expire verified teams:", err)
@@ -155,7 +162,7 @@ func main() {
 		payments.PaystackWebhook,
 	)
 
-	// Start server
+	// Server port
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -164,4 +171,7 @@ func main() {
 	fmt.Println("Server running on port", port)
 
 	err = http.ListenAndServe(":"+port, nil)
+	if err != nil {
+		fmt.Println("Server error:", err)
+	}
 }
