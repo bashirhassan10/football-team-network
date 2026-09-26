@@ -96,9 +96,10 @@ func main() {
 		admin.Auth(teams.RejectTeam),
 	)
 
+	// A logged-in team may only submit its own team for review.
 	http.HandleFunc(
 		"/api/teams/submit-review",
-		teams.SubmitForReview,
+		auth.Middleware(auth.RequireTeamOwnership(teams.SubmitForReview)),
 	)
 
 	// Matches - JWT protected
@@ -146,17 +147,20 @@ func main() {
 		auth.Login,
 	)
 
-	// Payments
+	// Payments - creation is JWT protected and limited to the logged-in team.
 	http.HandleFunc(
 		"/api/payments",
-		payments.CreatePayment,
+		auth.Middleware(auth.RequireTeamOwnership(payments.CreatePayment)),
 	)
 
+	// Verification is intentionally separate from team ownership because the
+	// payment reference is validated against Paystack and our stored payment.
 	http.HandleFunc(
 		"/api/payments/verify",
 		payments.VerifyPayment,
 	)
 
+	// Paystack authenticates webhooks using the signed webhook payload.
 	http.HandleFunc(
 		"/api/payments/webhook",
 		payments.PaystackWebhook,
