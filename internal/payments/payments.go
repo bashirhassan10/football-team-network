@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"football-team-network/internal/database"
@@ -67,12 +68,10 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		TeamID int `json:"team_id"`
 	}
 
-	err := json.NewDecoder(r.Body).Decode(&request)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-
 	if request.TeamID <= 0 {
 		http.Error(w, "Team ID is required", http.StatusBadRequest)
 		return
@@ -91,54 +90,41 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
-	var email string
-
-	err = conn.QueryRow(
-		context.Background(),
-		`SELECT email FROM teams WHERE id = $1`,
-		request.TeamID,
-	).Scan(&email)
-
+	var email, verificationStatus string
+	var expiryDate *time.Time
+	err = conn.QueryRow(r.Context(), `SELECT email, verification_status, expiry_date FROM teams WHERE id = $1`, request.TeamID).Scan(&email, &verificationStatus, &expiryDate)
 	if err != nil {
 		http.Error(w, "Team not found or email is missing", http.StatusBadRequest)
 		return
 	}
 
-	paystackRequest := map[string]interface{}{
-		"email":  email,
-		"amount": 500000,
+	// Do not sell another verification while the current one is active or under review.
+	if verificationStatus == "PENDING_REVIEW" || (verificationStatus == "VERIFIED" && expiryDate != nil && expiryDate.After(time.Now())) {
+		http.Error(w, "Team is not currently eligible to start a new verification payment", http.StatusConflict)
+		return
 	}
 
+	paystackRequest := map[string]interface{}{"email": email, "amount": 500000}
 	requestBody, err := json.Marshal(paystackRequest)
 	if err != nil {
 		http.Error(w, "Failed to prepare payment", http.StatusInternalServerError)
 		return
 	}
 
-	req, err := http.NewRequest(
-		http.MethodPost,
-		"https://api.paystack.co/transaction/initialize",
-		bytes.NewBuffer(requestBody),
-	)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://api.paystack.co/transaction/initialize", bytes.NewBuffer(requestBody))
 	if err != nil {
 		http.Error(w, "Failed to create Paystack request", http.StatusInternalServerError)
 		return
 	}
-
 	req.Header.Set("Authorization", "Bearer "+secretKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{
-		Timeout: 15 * time.Second,
-	}
-
-	resp, err := client.Do(req)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		http.Error(w, "Failed to connect to Paystack", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
 		return
@@ -149,50 +135,20 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to read Paystack response", http.StatusInternalServerError)
 		return
 	}
-
 	var paystackResponse PaystackResponse
-
-	err = json.Unmarshal(body, &paystackResponse)
-	if err != nil {
-		http.Error(w, "Invalid response from Paystack", http.StatusBadGateway)
-		return
-	}
-
-	if !paystackResponse.Status {
+	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status {
 		http.Error(w, "Paystack could not initialize payment", http.StatusBadGateway)
 		return
 	}
 
-	_, err = conn.Exec(
-		context.Background(),
-		`INSERT INTO payments (
-			team_id,
-			amount,
-			currency,
-			payment_reference,
-			status
-		)
-		VALUES ($1, $2, $3, $4, $5)`,
-		request.TeamID,
-		5000,
-		"NGN",
-		paystackResponse.Data.Reference,
-		"PENDING",
-	)
-
+	_, err = conn.Exec(r.Context(), `INSERT INTO payments (team_id, amount, currency, payment_reference, status) VALUES ($1, $2, $3, $4, $5)`, request.TeamID, 5000, "NGN", paystackResponse.Data.Reference, "PENDING")
 	if err != nil {
 		http.Error(w, "Failed to save payment", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-
-	json.NewEncoder(w).Encode(map[string]string{
-		"message":           "Payment initialized successfully",
-		"authorization_url": paystackResponse.Data.AuthorizationURL,
-		"access_code":       paystackResponse.Data.AccessCode,
-		"reference":         paystackResponse.Data.Reference,
-	})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Payment initialized successfully", "authorization_url": paystackResponse.Data.AuthorizationURL, "access_code": paystackResponse.Data.AccessCode, "reference": paystackResponse.Data.Reference})
 }
 
 func VerifyPayment(w http.ResponseWriter, r *http.Request) {
@@ -201,76 +157,20 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request struct {
-		Reference string `json:"reference"`
+	teamIDString, ok := r.Context().Value("team_id").(string)
+	if !ok || teamIDString == "" {
+		http.Error(w, "Authenticated team is required", http.StatusUnauthorized)
+		return
 	}
-
-	err := json.NewDecoder(r.Body).Decode(&request)
-	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	teamID, err := strconv.Atoi(teamIDString)
+	if err != nil || teamID <= 0 {
+		http.Error(w, "Invalid authenticated team", http.StatusUnauthorized)
 		return
 	}
 
-	if request.Reference == "" {
+	var request struct{ Reference string `json:"reference"` }
+	if err = json.NewDecoder(r.Body).Decode(&request); err != nil || request.Reference == "" {
 		http.Error(w, "Payment reference is required", http.StatusBadRequest)
-		return
-	}
-
-	secretKey := os.Getenv("PAYSTACK_SECRET_KEY")
-	if secretKey == "" {
-		http.Error(w, "Paystack is not configured", http.StatusInternalServerError)
-		return
-	}
-
-	req, err := http.NewRequest(
-		http.MethodGet,
-		"https://api.paystack.co/transaction/verify/"+request.Reference,
-		nil,
-	)
-	if err != nil {
-		http.Error(w, "Failed to create verification request", http.StatusInternalServerError)
-		return
-	}
-
-	req.Header.Set("Authorization", "Bearer "+secretKey)
-
-	client := &http.Client{
-		Timeout: 15 * time.Second,
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, "Failed to connect to Paystack", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
-		return
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		http.Error(w, "Failed to read Paystack response", http.StatusInternalServerError)
-		return
-	}
-
-	var paystackResponse PaystackVerifyResponse
-
-	err = json.Unmarshal(body, &paystackResponse)
-	if err != nil {
-		http.Error(w, "Invalid response from Paystack", http.StatusBadGateway)
-		return
-	}
-
-	if !paystackResponse.Status ||
-		paystackResponse.Data.Status != "success" ||
-		paystackResponse.Data.Reference != request.Reference ||
-		paystackResponse.Data.Amount != 500000 ||
-		paystackResponse.Data.Currency != "NGN" {
-
-		http.Error(w, "Payment is not successful", http.StatusBadRequest)
 		return
 	}
 
@@ -281,31 +181,73 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
-	result, err := conn.Exec(
-		context.Background(),
-		`UPDATE payments
-		SET status = 'SUCCESS',
-			paid_at = NOW()
-		WHERE payment_reference = $1
-		AND status = 'PENDING'`,
-		request.Reference,
-	)
+	var storedStatus string
+	err = conn.QueryRow(r.Context(), `SELECT status FROM payments WHERE payment_reference = $1 AND team_id = $2 AND amount = $3 AND currency = $4`, request.Reference, teamID, 5000, "NGN").Scan(&storedStatus)
+	if err != nil {
+		http.Error(w, "Payment reference does not belong to authenticated team", http.StatusForbidden)
+		return
+	}
+	if storedStatus == "SUCCESS" {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"message": "Payment already verified successfully"})
+		return
+	}
+	if storedStatus != "PENDING" {
+		http.Error(w, "Payment cannot be verified from its current status", http.StatusConflict)
+		return
+	}
 
+	secretKey := os.Getenv("PAYSTACK_SECRET_KEY")
+	if secretKey == "" {
+		http.Error(w, "Paystack is not configured", http.StatusInternalServerError)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://api.paystack.co/transaction/verify/"+request.Reference, nil)
+	if err != nil {
+		http.Error(w, "Failed to create verification request", http.StatusInternalServerError)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+secretKey)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		http.Error(w, "Failed to connect to Paystack", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
+		return
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		http.Error(w, "Failed to read Paystack response", http.StatusInternalServerError)
+		return
+	}
+	var paystackResponse PaystackVerifyResponse
+	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status || paystackResponse.Data.Status != "success" || paystackResponse.Data.Reference != request.Reference || paystackResponse.Data.Amount != 500000 || paystackResponse.Data.Currency != "NGN" {
+		http.Error(w, "Payment is not successful", http.StatusBadRequest)
+		return
+	}
+
+	result, err := conn.Exec(r.Context(), `UPDATE payments SET status = 'SUCCESS', paid_at = COALESCE(paid_at, NOW()) WHERE payment_reference = $1 AND team_id = $2 AND status = 'PENDING'`, request.Reference, teamID)
 	if err != nil {
 		http.Error(w, "Failed to update payment", http.StatusInternalServerError)
 		return
 	}
-
 	if result.RowsAffected() == 0 {
-		http.Error(w, "Payment not found or already processed", http.StatusBadRequest)
+		// A concurrent webhook/verify request may have completed it first.
+		var status string
+		if err := conn.QueryRow(r.Context(), `SELECT status FROM payments WHERE payment_reference = $1 AND team_id = $2`, request.Reference, teamID).Scan(&status); err == nil && status == "SUCCESS" {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]string{"message": "Payment already verified successfully"})
+			return
+		}
+		http.Error(w, "Payment could not be verified", http.StatusConflict)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-
-	json.NewEncoder(w).Encode(map[string]string{
-		"message": "Payment verified successfully",
-	})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Payment verified successfully"})
 }
 
 func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
@@ -313,82 +255,45 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "Failed to read webhook", http.StatusBadRequest)
 		return
 	}
-
 	secretKey := os.Getenv("PAYSTACK_SECRET_KEY")
 	if secretKey == "" {
 		http.Error(w, "Paystack is not configured", http.StatusInternalServerError)
 		return
 	}
-
-	// Verify Paystack signature
 	hash := hmac.New(sha512.New, []byte(secretKey))
 	hash.Write(body)
-
-	expectedSignature := hex.EncodeToString(hash.Sum(nil))
-	paystackSignature := r.Header.Get("X-Paystack-Signature")
-
-	if !hmac.Equal([]byte(expectedSignature), []byte(paystackSignature)) {
+	if !hmac.Equal([]byte(hex.EncodeToString(hash.Sum(nil))), []byte(r.Header.Get("X-Paystack-Signature"))) {
 		http.Error(w, "Invalid webhook signature", http.StatusUnauthorized)
 		return
 	}
-
-	// Read webhook event
 	var event PaystackWebhookEvent
-
-	err = json.Unmarshal(body, &event)
-	if err != nil {
+	if err = json.Unmarshal(body, &event); err != nil {
 		http.Error(w, "Invalid webhook data", http.StatusBadRequest)
 		return
 	}
-
-	// Ignore events that are not successful charges
 	if event.Event != "charge.success" {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-
-	// Verify payment details
-	if event.Data.Status != "success" ||
-		event.Data.Reference == "" ||
-		event.Data.Amount != 500000 ||
-		event.Data.Currency != "NGN" {
-
+	if event.Data.Status != "success" || event.Data.Reference == "" || event.Data.Amount != 500000 || event.Data.Currency != "NGN" {
 		http.Error(w, "Invalid payment data", http.StatusBadRequest)
 		return
 	}
-
 	conn, err := database.Connect()
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
 	}
 	defer conn.Close(context.Background())
-
-	// Mark the payment as successful.
-	// Only a payment already created by our system can be updated.
-	_, err = conn.Exec(
-		context.Background(),
-		`UPDATE payments
-		SET status = 'SUCCESS',
-			paid_at = COALESCE(paid_at, NOW())
-		WHERE payment_reference = $1
-		AND amount = $2
-		AND currency = $3`,
-		event.Data.Reference,
-		5000,
-		"NGN",
-	)
-
+	_, err = conn.Exec(r.Context(), `UPDATE payments SET status = 'SUCCESS', paid_at = COALESCE(paid_at, NOW()) WHERE payment_reference = $1 AND amount = $2 AND currency = $3 AND status IN ('PENDING', 'SUCCESS')`, event.Data.Reference, 5000, "NGN")
 	if err != nil {
 		http.Error(w, "Failed to update payment", http.StatusInternalServerError)
 		return
 	}
-
 	w.WriteHeader(http.StatusOK)
 }
