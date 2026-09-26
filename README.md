@@ -2,14 +2,14 @@
 
 A Go backend for Nigerian football teams and academies to register, complete paid verification, appear in a location-based directory, arrange matches, and privately chat after a match request is accepted.
 
-> **Status:** Backend MVP in progress. Core registration, authentication, payment/verification, directory, match, and accepted-match chat workflows are implemented. Versioned PostgreSQL migrations are committed, and location seed data currently covers Kano and Jigawa. The service still needs broader Nigeria location data, automated tests, CI, security hardening, and production operations work before production use.
+> **Status:** Backend MVP in progress. Core registration, authentication, payment/verification, directory, match, and accepted-match chat workflows are implemented. Versioned PostgreSQL migrations are committed, and location seed data currently covers Kano and Jigawa. Payment initialization and review submission now enforce authenticated team ownership. The service still needs broader Nigeria location data, automated tests, CI, further security hardening, and production operations work before production use.
 
 ## How it works
 
 1. A team registers with its contact details, category, pitch address, state, and LGA.
 2. The team logs in with email and password to receive a 24-hour JWT.
-3. A ₦5,000 verification payment is initialized through Paystack. Verification can be confirmed through the verify endpoint or a signed webhook.
-4. After a successful payment, the team submits for admin review. An admin approves or rejects it. Approval lasts one year; rejection permits resubmission within seven days.
+3. The authenticated team initializes its own ₦5,000 verification payment through Paystack. Verification can be confirmed through the verify endpoint or a signed webhook.
+4. After a successful payment, the authenticated team submits itself for admin review. An admin approves or rejects it. Approval lasts one year; rejection permits resubmission within seven days.
 5. Verified teams appear in the directory and can send, accept, decline, cancel, or complete match requests. Pending requests expire after their match date.
 6. Participants in an accepted match can send and retrieve private match messages.
 
@@ -23,7 +23,7 @@ A Go backend for Nigerian football teams and academies to register, complete pai
 | --- | --- |
 | `cmd/server/main.go` | Routes, configuration validation, startup checks, hourly expiry ticker, HTTP server |
 | `internal/teams` | Registration, verified directory, review decisions, verification expiry |
-| `internal/auth` | Password hashing, login, JWT middleware |
+| `internal/auth` | Password hashing, login, JWT middleware, authenticated team ownership enforcement |
 | `internal/payments` | Paystack initialization, verification, signed webhook |
 | `internal/matches` | Match requests, state changes, team history, expiry |
 | `internal/chat` | Private messaging for participants in accepted matches |
@@ -49,6 +49,7 @@ A checked box means code/data for the feature is present in the repository, **no
 - [x] Verify payment through Paystack; validate status, reference, amount, and currency
 - [x] Paystack `charge.success` webhook with HMAC-SHA512 signature validation
 - [x] Submit paid team for review; admin-key-protected approval and rejection
+- [x] Authenticated team ownership enforced for payment initialization and review submission
 - [x] One-year approval, seven-day rejection resubmission window, and hourly verification expiry
 - [x] Verified team match creation and authenticated participant actions: accept, decline, cancel, complete
 - [x] Authenticated verified team match history and hourly pending match expiry
@@ -62,7 +63,7 @@ A checked box means code/data for the feature is present in the repository, **no
 ### Next development steps
 
 - [ ] Expand location seed data from Kano and Jigawa to all 36 Nigerian states plus the FCT and their LGAs
-- [ ] Require authenticated team ownership for payment initialization and review submission; review payment verification access and eligibility rules
+- [ ] Review payment verification access and eligibility rules, including renewal/repayment behavior
 - [ ] Add automated tests for registration, auth, authorization, location validation, verification state changes, payment/webhook idempotency, match transitions, and private chat authorization
 - [ ] Add CI to run formatting, vetting, tests, and build on each change
 - [ ] Bound request bodies, set HTTP server timeouts, propagate request contexts to database and upstream calls, and use a shared connection pool
@@ -115,10 +116,10 @@ Apply the SQL files in `migrations/` in numeric order, then apply `seeds/001_sta
 | POST | `/api/teams` | Team registration fields | Public |
 | GET | `/api/teams` | Optional `state_id`, `lga_id`, `category` filters | Public |
 | POST | `/api/auth/login` | `email`, `password` | Public |
-| POST | `/api/payments` | `team_id` | Currently public |
-| POST | `/api/payments/verify` | `reference` | Currently public |
+| POST | `/api/payments` | `team_id` | Authenticated owning team JWT |
+| POST | `/api/payments/verify` | `reference` | Currently public; access rules pending review |
 | POST | `/api/payments/webhook` | Paystack event and signature header | Paystack |
-| POST | `/api/teams/submit-review` | `team_id` | Currently public |
+| POST | `/api/teams/submit-review` | `team_id` | Authenticated owning team JWT |
 | POST | `/api/teams/approve` | `team_id` | Admin key |
 | POST | `/api/teams/reject` | `team_id`, `reason` | Admin key |
 | POST | `/api/matches` | `receiver_team_id`, RFC3339 `match_date`, `location`, optional `message` | Verified team JWT |
@@ -133,7 +134,7 @@ Apply the SQL files in `migrations/` in numeric order, then apply `seeds/001_sta
 ## Roadmap: MVP to production
 
 1. **Complete nationwide location coverage:** expand the current Kano/Jigawa seed to all 36 states plus FCT and their LGAs, while preserving state/LGA relationship validation.
-2. **Secure team-owned workflows:** tie payment and review operations to the logged-in team and define renewal/repayment rules.
+2. **Finish payment security rules:** review payment verification access and define renewal/repayment eligibility so old payments cannot authorize unintended reviews.
 3. **Test the core journey:** cover register → login → pay → review → directory → match → accepted-match chat, including authorization and failure cases.
 4. **Reliable service:** add CI, connection pooling, request contexts/timeouts, webhook idempotency, rate limiting, health checks, logs, and metrics.
 5. **Release process:** add deployment configuration, TLS, staging with Paystack test mode, backups, migration rollout/rollback, monitoring, and managed secrets.
@@ -143,7 +144,7 @@ Apply the SQL files in `migrations/` in numeric order, then apply `seeds/001_sta
 
 - Location seed data currently covers Kano and Jigawa only; nationwide Nigeria coverage is not complete.
 - Automated tests and CI are not yet committed.
-- Payment initialization and review submission still accept `team_id` without authenticated ownership enforcement.
+- Payment verification access and renewal/repayment eligibility rules still need hardening.
 - Production deployment, monitoring, backup, and rollback configuration are not yet committed.
 - Expiry jobs run inside the HTTP process at startup and every hour; multiple replicas would each run them.
 
