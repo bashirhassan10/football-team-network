@@ -85,7 +85,7 @@ func main() {
 
 	http.HandleFunc(
 		"/api/teams/submit-review",
-		auth.Middleware(auth.RequireTeamOwnership(teams.SubmitForReview)),
+		auth.Middleware(auth.RequireTeamOwnership(teams.SubmitForReviewWithPayment)),
 	)
 
 	http.HandleFunc(
