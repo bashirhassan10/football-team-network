@@ -15,6 +15,16 @@ SOURCE = "https://raw.githubusercontent.com/open-admin-data/nigeria-administrati
 EXPECTED_STATES = 37
 EXPECTED_LGAS = 774
 
+# Preserve legacy spellings already referenced by the application/database.
+# Keys are (state, canonical source name); values are existing DB names.
+LGA_NAME_ALIASES = {
+    ("Jigawa", "Birni Kudu"): "Birnin Kudu",
+    ("Jigawa", "Malam Madori"): "Mallam Madori",
+    ("Jigawa", "Sule-Tankarkar"): "Sule Tankarkar",
+    ("Kano", "Garum Mallam"): "Garun Mallam",
+    ("Kano", "Nasarawa"): "Nassarawa",
+}
+
 
 def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
@@ -50,6 +60,7 @@ def main() -> None:
             state_name = row["parent.name.en"].strip() or state_names_by_code.get(parent_code, "")
             if not state_name:
                 raise SystemExit(f"LGA {name!r} has no state mapping")
+            name = LGA_NAME_ALIASES.get((state_name, name), name)
             lgas.append((state_name, name))
 
     if len(states) != EXPECTED_STATES:
@@ -59,7 +70,7 @@ def main() -> None:
     if len(set(states)) != EXPECTED_STATES:
         raise SystemExit("duplicate state/FCT names found")
     if len(set(lgas)) != EXPECTED_LGAS:
-        raise SystemExit("duplicate state/LGA pairs found")
+        raise SystemExit("duplicate state/LGA pairs found after alias normalization")
 
     out = []
     out.append("-- Nationwide Nigeria location seed")
