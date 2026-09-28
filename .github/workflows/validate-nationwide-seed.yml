@@ -1,0 +1,35 @@
+name: Validate nationwide location seed
+
+on:
+  push:
+    branches:
+      - feat/nationwide-location-seed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate nationwide SQL seed
+        run: python3 scripts/generate_nationwide_seed.py > nationwide_states_lgas.sql
+
+      - name: Sanity-check generated SQL
+        run: |
+          test -s nationwide_states_lgas.sql
+          grep -q "INSERT INTO states" nationwide_states_lgas.sql
+          grep -q "INSERT INTO lgas" nationwide_states_lgas.sql
+          grep -q "ON CONFLICT (name) DO NOTHING" nationwide_states_lgas.sql
+          grep -q "ON CONFLICT (name, state_id) DO NOTHING" nationwide_states_lgas.sql
+
+      - name: Upload generated seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: nationwide-states-lgas-sql
+          path: nationwide_states_lgas.sql
+          if-no-files-found: error
