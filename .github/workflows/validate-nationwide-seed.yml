@@ -3,7 +3,11 @@ name: Validate nationwide location seed
 on:
   push:
     branches:
+      - master
       - feat/nationwide-location-seed
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
