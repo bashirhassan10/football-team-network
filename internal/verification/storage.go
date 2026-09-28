@@ -1,15 +1,22 @@
 package verification
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // DocumentStorage hides the physical storage implementation from HTTP handlers.
-// Production can use private object storage while local development can use disk.
 type DocumentStorage interface {
 	Put(ctx context.Context, document *ValidatedDocument) error
 	Delete(ctx context.Context, storageKey string) error
@@ -17,6 +24,60 @@ type DocumentStorage interface {
 
 type LocalStorage struct {
 	Root string
+}
+
+type s3API interface {
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+}
+
+type SupabaseStorage struct {
+	client s3API
+	bucket string
+}
+
+func requiredEnv(name string) (string, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return "", fmt.Errorf("%s is not configured", name)
+	}
+	return value, nil
+}
+
+func NewSupabaseStorageFromEnv() (*SupabaseStorage, error) {
+	endpoint, err := requiredEnv("SUPABASE_S3_ENDPOINT")
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return nil, errors.New("SUPABASE_S3_ENDPOINT must be a valid HTTPS URL")
+	}
+	region, err := requiredEnv("SUPABASE_S3_REGION")
+	if err != nil {
+		return nil, err
+	}
+	accessKey, err := requiredEnv("SUPABASE_S3_ACCESS_KEY_ID")
+	if err != nil {
+		return nil, err
+	}
+	secretKey, err := requiredEnv("SUPABASE_S3_SECRET_ACCESS_KEY")
+	if err != nil {
+		return nil, err
+	}
+	bucket, err := requiredEnv("SUPABASE_STORAGE_BUCKET")
+	if err != nil {
+		return nil, err
+	}
+
+	client := s3.New(s3.Options{
+		Region:       region,
+		BaseEndpoint: aws.String(strings.TrimRight(endpoint, "/")),
+		Credentials:  aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
+		UsePathStyle: true,
+	})
+
+	return &SupabaseStorage{client: client, bucket: bucket}, nil
 }
 
 func NewStorageFromEnv() (DocumentStorage, error) {
@@ -32,9 +93,53 @@ func NewStorageFromEnv() (DocumentStorage, error) {
 			return nil, errors.New("VERIFICATION_STORAGE_DIR is not configured")
 		}
 		return &LocalStorage{Root: root}, nil
+	case "supabase":
+		return NewSupabaseStorageFromEnv()
 	default:
 		return nil, errors.New("unsupported verification storage provider")
 	}
+}
+
+func (s *SupabaseStorage) Put(ctx context.Context, document *ValidatedDocument) error {
+	if s == nil || s.client == nil || strings.TrimSpace(s.bucket) == "" {
+		return errors.New("supabase storage is not configured")
+	}
+	if document == nil || strings.TrimSpace(document.StorageKey) == "" {
+		return errors.New("invalid verification document")
+	}
+
+	contentType := strings.TrimSpace(document.ContentType)
+	if contentType == "" {
+		contentType = http.DetectContentType(document.Data)
+	}
+
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(s.bucket),
+		Key:         aws.String(document.StorageKey),
+		Body:        bytes.NewReader(document.Data),
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return errors.New("failed to store verification document")
+	}
+	return nil
+}
+
+func (s *SupabaseStorage) Delete(ctx context.Context, storageKey string) error {
+	if s == nil || s.client == nil || strings.TrimSpace(s.bucket) == "" {
+		return errors.New("supabase storage is not configured")
+	}
+	if strings.TrimSpace(storageKey) == "" {
+		return errors.New("invalid verification storage key")
+	}
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(storageKey),
+	})
+	if err != nil {
+		return errors.New("failed to delete verification document")
+	}
+	return nil
 }
 
 func (s *LocalStorage) safePath(storageKey string) (string, error) {
