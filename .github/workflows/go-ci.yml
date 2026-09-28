@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - feat/verification-documents
+      - feat/production-deployment
   pull_request:
     branches:
       - master
@@ -29,8 +30,25 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Verify module files are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
       - name: Run tests
         run: go test ./...
 
       - name: Run go vet
         run: go vet ./...
+
+      - name: Build server
+        run: go build ./cmd/server
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t football-team-network:ci .
