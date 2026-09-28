@@ -10,7 +10,6 @@ func Validate() error {
 		"DATABASE_URL",
 		"JWT_SECRET",
 		"ADMIN_API_KEY",
-		"PAYSTACK_SECRET_KEY",
 	}
 
 	for _, name := range required {
