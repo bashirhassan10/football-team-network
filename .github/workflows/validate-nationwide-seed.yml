@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - feat/nationwide-location-seed
+      - fix/nationwide-seed-idempotency
   pull_request:
     branches:
       - master
@@ -29,7 +30,9 @@ jobs:
           grep -q "INSERT INTO states" nationwide_states_lgas.sql
           grep -q "INSERT INTO lgas" nationwide_states_lgas.sql
           grep -q "ON CONFLICT (name) DO NOTHING" nationwide_states_lgas.sql
-          grep -q "ON CONFLICT (name, state_id) DO NOTHING" nationwide_states_lgas.sql
+          grep -q "WHERE NOT EXISTS" nationwide_states_lgas.sql
+          grep -q "existing.name = v.lga_name" nationwide_states_lgas.sql
+          grep -q "existing.state_id = s.id" nationwide_states_lgas.sql
 
       - name: Upload generated seed
         uses: actions/upload-artifact@v4

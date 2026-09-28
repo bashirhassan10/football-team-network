@@ -2,8 +2,8 @@
 """Generate an idempotent nationwide states/LGAs SQL seed.
 
 Input is Open Admin Data's Nigeria all-flat.csv dataset (CC-BY-4.0).
-The generator intentionally preserves existing Kano/Jigawa rows by using
-ON CONFLICT DO NOTHING rather than deleting/replacing location records.
+The generator intentionally preserves existing Kano/Jigawa rows and avoids
+requiring a unique constraint that is not present on the existing lgas table.
 """
 
 import csv
@@ -14,6 +14,16 @@ import urllib.request
 SOURCE = "https://raw.githubusercontent.com/open-admin-data/nigeria-administrative-divisions/master/data/all-flat.csv"
 EXPECTED_STATES = 37
 EXPECTED_LGAS = 774
+
+# Preserve legacy spellings already referenced by the application/database.
+# Keys are (state, canonical source name); values are existing DB names.
+LGA_NAME_ALIASES = {
+    ("Jigawa", "Birni Kudu"): "Birnin Kudu",
+    ("Jigawa", "Malam Madori"): "Mallam Madori",
+    ("Jigawa", "Sule-Tankarkar"): "Sule Tankarkar",
+    ("Kano", "Garum Mallam"): "Garun Mallam",
+    ("Kano", "Nasarawa"): "Nassarawa",
+}
 
 
 def quote(value: str) -> str:
@@ -50,6 +60,7 @@ def main() -> None:
             state_name = row["parent.name.en"].strip() or state_names_by_code.get(parent_code, "")
             if not state_name:
                 raise SystemExit(f"LGA {name!r} has no state mapping")
+            name = LGA_NAME_ALIASES.get((state_name, name), name)
             lgas.append((state_name, name))
 
     if len(states) != EXPECTED_STATES:
@@ -59,7 +70,7 @@ def main() -> None:
     if len(set(states)) != EXPECTED_STATES:
         raise SystemExit("duplicate state/FCT names found")
     if len(set(lgas)) != EXPECTED_LGAS:
-        raise SystemExit("duplicate state/LGA pairs found")
+        raise SystemExit("duplicate state/LGA pairs found after alias normalization")
 
     out = []
     out.append("-- Nationwide Nigeria location seed")
@@ -79,7 +90,12 @@ def main() -> None:
     ))
     out.append(") AS v(state_name, lga_name)")
     out.append("JOIN states s ON s.name = v.state_name")
-    out.append("ON CONFLICT (name, state_id) DO NOTHING;")
+    out.append("WHERE NOT EXISTS (")
+    out.append("    SELECT 1")
+    out.append("    FROM lgas existing")
+    out.append("    WHERE existing.name = v.lga_name")
+    out.append("      AND existing.state_id = s.id")
+    out.append(");")
     out.append("")
 
     sys.stdout.write("\n".join(out))
