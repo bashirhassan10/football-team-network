@@ -16,6 +16,7 @@ import (
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
 	"football-team-network/internal/teams"
+	"football-team-network/internal/verification"
 )
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +87,11 @@ func main() {
 	http.HandleFunc(
 		"/api/teams/submit-review",
 		auth.Middleware(auth.RequireTeamOwnership(teams.SubmitForReviewWithPayment)),
+	)
+
+	http.HandleFunc(
+		"/api/verification/documents",
+		auth.Middleware(verification.UploadDocument),
 	)
 
 	http.HandleFunc(
