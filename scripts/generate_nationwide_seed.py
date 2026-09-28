@@ -2,8 +2,8 @@
 """Generate an idempotent nationwide states/LGAs SQL seed.
 
 Input is Open Admin Data's Nigeria all-flat.csv dataset (CC-BY-4.0).
-The generator intentionally preserves existing Kano/Jigawa rows by using
-ON CONFLICT DO NOTHING rather than deleting/replacing location records.
+The generator intentionally preserves existing Kano/Jigawa rows and avoids
+requiring a unique constraint that is not present on the existing lgas table.
 """
 
 import csv
@@ -79,7 +79,12 @@ def main() -> None:
     ))
     out.append(") AS v(state_name, lga_name)")
     out.append("JOIN states s ON s.name = v.state_name")
-    out.append("ON CONFLICT (name, state_id) DO NOTHING;")
+    out.append("WHERE NOT EXISTS (")
+    out.append("    SELECT 1")
+    out.append("    FROM lgas existing")
+    out.append("    WHERE existing.name = v.lga_name")
+    out.append("      AND existing.state_id = s.id")
+    out.append(");")
     out.append("")
 
     sys.stdout.write("\n".join(out))
