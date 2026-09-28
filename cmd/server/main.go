@@ -23,6 +23,45 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Football Team Network API is running!")
 }
 
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		fmt.Fprintln(w, `{"status":"ok"}`)
+	}
+}
+
+func readyHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, `{"status":"not_ready"}`, http.StatusServiceUnavailable)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := conn.Ping(ctx); err != nil {
+		http.Error(w, `{"status":"not_ready"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		fmt.Fprintln(w, `{"status":"ready"}`)
+	}
+}
+
 func main() {
 	if err := config.Validate(); err != nil {
 		fmt.Println("Configuration error:", err)
@@ -68,6 +107,8 @@ func main() {
 	}()
 
 	http.HandleFunc("/", homeHandler)
+	http.HandleFunc("/health", healthHandler)
+	http.HandleFunc("/ready", readyHandler)
 
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
@@ -139,7 +180,6 @@ func main() {
 		auth.Middleware(auth.RequireTeamOwnership(payments.CreatePayment)),
 	)
 
-	// A logged-in team may only verify a payment reference that belongs to it.
 	http.HandleFunc(
 		"/api/payments/verify",
 		auth.Middleware(payments.VerifyPayment),
