@@ -517,7 +517,17 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 			rejected_at = NULL,
 			resubmit_deadline = NULL
 		WHERE id = $1
-		AND verification_status = 'PENDING_REVIEW'`,
+		AND verification_status = 'PENDING_REVIEW'
+		AND (
+			SELECT COUNT(*) = 3 AND BOOL_AND(latest.status = 'APPROVED')
+			FROM (
+				SELECT DISTINCT ON (document_type) document_type, status
+				FROM verification_documents
+				WHERE team_id = $1
+				AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+				ORDER BY document_type, uploaded_at DESC, id DESC
+			) AS latest
+		)`,
 		request.TeamID,
 	)
 
@@ -533,7 +543,7 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	if result.RowsAffected() == 0 {
 		http.Error(
 			w,
-			"Team cannot be approved from its current status",
+			"Team cannot be approved unless it is pending review and all required documents are currently approved",
 			http.StatusBadRequest,
 		)
 		return
