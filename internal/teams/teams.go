@@ -557,7 +557,7 @@ func ExpireVerifiedTeams() error {
 	defer conn.Close(context.Background())
 
 	_, err = conn.Exec(
-		r.Context(),
+		context.Background(),
 		`UPDATE teams
 		SET verification_status = 'EXPIRED'
 		WHERE verification_status = 'VERIFIED'
@@ -578,7 +578,7 @@ func IsTeamVerified(teamID int) (bool, error) {
 	var verified bool
 
 	err = conn.QueryRow(
-		r.Context(),
+		context.Background(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM teams
