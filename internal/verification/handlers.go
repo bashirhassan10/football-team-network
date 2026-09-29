@@ -49,7 +49,7 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		_ = storage.Delete(context.Background(), document.StorageKey)
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
@@ -151,7 +151,7 @@ func ListDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -221,7 +221,7 @@ func ApproveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -290,7 +290,7 @@ func RejectDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -341,7 +341,7 @@ func ViewDocument(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
 	id, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("document_id")), 10, 64)
 	if err != nil || id <= 0 { http.Error(w, "Valid document_id is required", http.StatusBadRequest); return }
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
 	var key, filename, contentType string
@@ -391,7 +391,7 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
