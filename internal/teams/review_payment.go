@@ -20,6 +20,7 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		TeamID int `json:"team_id"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
