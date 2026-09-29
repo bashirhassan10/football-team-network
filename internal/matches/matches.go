@@ -50,6 +50,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		Message        string `json:"message"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -146,7 +147,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to database
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -217,6 +218,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		MatchRequestID int `json:"match_request_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -253,7 +255,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to database
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -326,6 +328,7 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		MatchRequestID int `json:"match_request_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -362,7 +365,7 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to database
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -435,6 +438,7 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 		MatchRequestID int `json:"match_request_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -471,7 +475,7 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to database
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -543,6 +547,7 @@ func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 		MatchRequestID int `json:"match_request_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -579,7 +584,7 @@ func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to database
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -676,7 +681,7 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -725,5 +730,10 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if err := rows.Err(); err != nil {
+		http.Error(w, "Failed to read match requests", http.StatusInternalServerError)
+		return
+	}
+
 	json.NewEncoder(w).Encode(matchRequests)
 }
