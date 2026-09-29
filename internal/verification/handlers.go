@@ -415,6 +415,7 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 	hasPending := false
 	hasApproved := false
 	hasRejected := false
+	seenTypes := make(map[string]bool)
 
 	for rows.Next() {
 		var document TeamVerificationDocument
@@ -425,13 +426,20 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		document.UploadedAt = uploadedAt.UTC().Format(time.RFC3339)
 		response.Documents = append(response.Documents, document)
-		switch document.Status {
-		case "PENDING":
-			hasPending = true
-		case "APPROVED":
-			hasApproved = true
-		case "REJECTED":
-			hasRejected = true
+
+		// Documents are ordered newest first. Only the latest attempt for each
+		// document type contributes to the current overall verification status;
+		// older rejected attempts remain in Documents as audit history.
+		if !seenTypes[document.DocumentType] {
+			seenTypes[document.DocumentType] = true
+			switch document.Status {
+			case "PENDING":
+				hasPending = true
+			case "APPROVED":
+				hasApproved = true
+			case "REJECTED":
+				hasRejected = true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
