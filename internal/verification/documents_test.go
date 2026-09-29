@@ -172,3 +172,26 @@ func TestViewDocumentRejectsUnsupportedMethodBeforeDatabaseAccess(t *testing.T) 
 		t.Fatalf("expected 405, got %d", rec.Code)
 	}
 }
+
+
+func TestGetTeamVerificationStatusRejectsNonGETBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/verification/status", nil)
+	rec := httptest.NewRecorder()
+
+	GetTeamVerificationStatus(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
+
+func TestGetTeamVerificationStatusRequiresAuthenticatedTeamBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/verification/status", nil)
+	rec := httptest.NewRecorder()
+
+	GetTeamVerificationStatus(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
