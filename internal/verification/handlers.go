@@ -207,6 +207,7 @@ func ApproveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var request struct {
 		DocumentID int64  `json:"document_id"`
 		ReviewedBy string `json:"reviewed_by"`
@@ -273,6 +274,7 @@ func RejectDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var request struct {
 		DocumentID      int64  `json:"document_id"`
 		ReviewedBy      string `json:"reviewed_by"`
