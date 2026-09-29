@@ -136,6 +136,21 @@ func main() {
 	)
 
 	http.HandleFunc(
+		"/api/admin/verification/documents",
+		admin.Auth(verification.ListDocuments),
+	)
+
+	http.HandleFunc(
+		"/api/admin/verification/documents/approve",
+		admin.Auth(verification.ApproveDocument),
+	)
+
+	http.HandleFunc(
+		"/api/admin/verification/documents/reject",
+		admin.Auth(verification.RejectDocument),
+	)
+
+	http.HandleFunc(
 		"/api/matches",
 		auth.Middleware(matches.CreateMatchRequest),
 	)
