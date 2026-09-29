@@ -72,7 +72,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 	var allowed bool
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM match_requests
@@ -104,7 +104,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 	var message Message
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`INSERT INTO match_messages (
 			match_request_id,
 			sender_team_id,
@@ -176,7 +176,7 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 	var allowed bool
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM match_requests
@@ -206,7 +206,7 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := conn.Query(
-		context.Background(),
+		r.Context(),
 		`SELECT
 			id,
 			match_request_id,

@@ -159,7 +159,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Save match request
 	_, err = conn.Exec(
-		context.Background(),
+		r.Context(),
 		`INSERT INTO match_requests (
 			sender_team_id,
 			receiver_team_id,
@@ -266,7 +266,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Only the authenticated receiver can accept a pending request
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE match_requests
 		SET status = 'ACCEPTED',
 		    updated_at = NOW()
@@ -375,7 +375,7 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Only authenticated receiver can decline a pending request
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE match_requests
 		SET status = 'DECLINED',
 		    updated_at = NOW()
@@ -484,7 +484,7 @@ func CancelMatchRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Only authenticated sender can cancel a pending request
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE match_requests
 		SET status = 'CANCELLED',
 		    updated_at = NOW()
@@ -592,7 +592,7 @@ func CompleteMatchRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Only sender or receiver of an ACCEPTED match can complete it
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE match_requests
 		SET status = 'COMPLETED',
 		    updated_at = NOW()
@@ -684,7 +684,7 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	rows, err := conn.Query(
-		context.Background(),
+		r.Context(),
 		`SELECT id, sender_team_id, receiver_team_id, match_date,
 		        location, message, status, created_at, updated_at
 		 FROM match_requests
