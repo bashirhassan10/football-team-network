@@ -111,7 +111,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	var passwordHash string
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT id, team_name, password_hash
 		FROM teams
 		WHERE email = $1`,
