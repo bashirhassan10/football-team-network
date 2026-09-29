@@ -328,3 +328,94 @@ func ViewDocument(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 	_ = filename
 }
+
+
+type TeamVerificationDocument struct {
+	ID               int64   `json:"id"`
+	DocumentType     string  `json:"document_type"`
+	OriginalFilename string  `json:"original_filename"`
+	Status           string  `json:"status"`
+	RejectionReason  *string `json:"rejection_reason,omitempty"`
+	UploadedAt       string  `json:"uploaded_at"`
+}
+
+type TeamVerificationStatusResponse struct {
+	TeamID        int                        `json:"team_id"`
+	OverallStatus string                     `json:"overall_status"`
+	Documents     []TeamVerificationDocument `json:"documents"`
+}
+
+func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	teamID, err := authenticatedTeamID(r)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	rows, err := conn.Query(r.Context(),
+		"SELECT id, document_type, original_filename, status, rejection_reason, uploaded_at FROM verification_documents WHERE team_id = $1 ORDER BY uploaded_at DESC, id DESC",
+		teamID,
+	)
+	if err != nil {
+		http.Error(w, "Failed to load verification status", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	response := TeamVerificationStatusResponse{
+		TeamID:        teamID,
+		OverallStatus: "NOT_SUBMITTED",
+		Documents:     make([]TeamVerificationDocument, 0),
+	}
+
+	hasPending := false
+	hasApproved := false
+	hasRejected := false
+
+	for rows.Next() {
+		var document TeamVerificationDocument
+		var uploadedAt time.Time
+		if err := rows.Scan(&document.ID, &document.DocumentType, &document.OriginalFilename, &document.Status, &document.RejectionReason, &uploadedAt); err != nil {
+			http.Error(w, "Failed to read verification status", http.StatusInternalServerError)
+			return
+		}
+		document.UploadedAt = uploadedAt.UTC().Format(time.RFC3339)
+		response.Documents = append(response.Documents, document)
+		switch document.Status {
+		case "PENDING":
+			hasPending = true
+		case "APPROVED":
+			hasApproved = true
+		case "REJECTED":
+			hasRejected = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, "Failed to read verification status", http.StatusInternalServerError)
+		return
+	}
+
+	switch {
+	case hasPending:
+		response.OverallStatus = "PENDING"
+	case hasRejected:
+		response.OverallStatus = "REJECTED"
+	case hasApproved:
+		response.OverallStatus = "APPROVED"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
+}
