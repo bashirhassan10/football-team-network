@@ -56,6 +56,32 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
+	// Only one active review per document type is allowed for a team.
+	// Rejected records remain as immutable history and can be resubmitted.
+	var activeID int64
+	err = conn.QueryRow(
+		r.Context(),
+		`SELECT id
+		 FROM verification_documents
+		 WHERE team_id = $1
+		   AND document_type = $2
+		   AND status IN ('PENDING', 'APPROVED')
+		 ORDER BY uploaded_at DESC, id DESC
+		 LIMIT 1`,
+		document.TeamID,
+		document.DocumentType,
+	).Scan(&activeID)
+	if err == nil {
+		_ = storage.Delete(context.Background(), document.StorageKey)
+		http.Error(w, "A pending or approved document of this type already exists", http.StatusConflict)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		_ = storage.Delete(context.Background(), document.StorageKey)
+		http.Error(w, "Failed to check existing verification document", http.StatusInternalServerError)
+		return
+	}
+
 	var response DocumentResponse
 	err = conn.QueryRow(
 		r.Context(),
