@@ -1,152 +1,173 @@
 # Football Team Network
 
-A Go backend for Nigerian football teams and academies to register, complete paid verification, appear in a location-based directory, arrange matches, and privately chat after a match request is accepted.
+Production-oriented Go backend for Nigerian football teams and academies to register, verify their identity, pay for verification, appear in a nationwide directory, arrange matches, and chat privately after a match is accepted.
 
-> **Status:** Backend MVP in progress. Core registration, authentication, payment/verification, directory, match, and accepted-match chat workflows are implemented. Versioned PostgreSQL migrations are committed, and location seed data currently covers Kano and Jigawa. Payment initialization, manual verification, and review submission enforce authenticated team ownership, and verification payments are consumed per review cycle. The service still needs broader Nigeria location data, automated tests, CI, further security hardening, and production operations work before production use.
+## Status
 
-## How it works
-
-1. A team registers with its contact details, category, pitch address, state, and LGA.
-2. The team logs in with email and password to receive a 24-hour JWT.
-3. The authenticated team initializes its own ₦5,000 verification payment through Paystack. Manual verification is restricted to a payment reference belonging to the authenticated team; a signed Paystack webhook can also confirm payment.
-4. After a successful payment, the authenticated team submits itself for admin review. A successful payment is consumed for that review cycle. An admin approves or rejects it. Approval lasts one year; rejection permits resubmission within seven days without another payment.
-5. Verified teams appear in the directory and can send, accept, decline, cancel, or complete match requests. Pending requests expire after their match date.
-6. Participants in an accepted match can send and retrieve private match messages.
-
-## Stack and layout
-
-- Go 1.26 (per `go.mod`), standard library `net/http`
-- PostgreSQL using `pgx/v5`
-- bcrypt password hashes, HS256 JWTs, Paystack REST API
-
-| Path | Responsibility |
-| --- | --- |
-| `cmd/server/main.go` | Routes, configuration validation, startup checks, hourly expiry ticker, HTTP server |
-| `internal/teams` | Registration, verified directory, review decisions, verification expiry and payment-backed review lifecycle |
-| `internal/auth` | Password hashing, login, JWT middleware, authenticated team ownership enforcement |
-| `internal/payments` | Paystack initialization, authenticated manual verification, signed webhook |
-| `internal/matches` | Match requests, state changes, team history, expiry |
-| `internal/chat` | Private messaging for participants in accepted matches |
-| `internal/states` | State and LGA lookup |
-| `internal/admin` | Admin key middleware |
-| `internal/config` | Required environment validation |
-| `internal/database` | PostgreSQL connection |
-| `migrations` | Versioned PostgreSQL schema migrations |
-| `seeds` | Location seed data; currently Kano and Jigawa |
-
-## Feature checklist
-
-A checked box means code/data for the feature is present in the repository, **not** that it has been fully tested or hardened for production.
+The core backend is implemented and deployed. PostgreSQL schema migrations are versioned, nationwide location data covers all 36 Nigerian states plus the FCT and all 774 LGAs, CI validates the Go service and seed data, and verification documents are stored privately.
 
 ### Implemented
 
-- [x] Register Academy or Normal Team with required fields, minimum 8-character password, bcrypt hashing, and LGA/state relationship validation
-- [x] Email/password login and 24-hour JWT issuance
-- [x] JWT protection for match routes; sender identity taken from token
-- [x] Public directory of unexpired verified teams, filterable by state ID, LGA ID, and category
-- [x] State list and state-specific LGA list endpoints
-- [x] Initialize ₦5,000 Paystack payment and save a pending reference
-- [x] Authenticated manual payment verification bound to the owning team; status, reference, amount, and currency validated through Paystack
-- [x] Idempotent repeated/concurrent payment verification handling
-- [x] Paystack `charge.success` webhook with HMAC-SHA512 signature validation
-- [x] Submit paid team for review; admin-key-protected approval and rejection
-- [x] Authenticated team ownership enforced for payment initialization, manual payment verification, and review submission
-- [x] Successful payment consumed once per new verification review cycle
-- [x] New verification payment blocked while a team is under review or actively verified
-- [x] One-year approval, seven-day rejection resubmission without another payment, and hourly verification expiry
-- [x] Versioned migration for payment review-consumption tracking and lookup index
-- [x] Verified team match creation and authenticated participant actions: accept, decline, cancel, complete
-- [x] Authenticated verified team match history and hourly pending match expiry
-- [x] Private chat for authenticated participants after a match is accepted
-- [x] Versioned PostgreSQL migrations for states, LGAs, teams, payments, match requests, and match messages
-- [x] Kano state and all 44 Kano LGAs seeded
-- [x] Jigawa state and all 27 Jigawa LGAs seeded, including Dutse
-- [x] `.env.example` and required environment configuration validation
-- [x] Configurable server `PORT`, defaulting to `8080`
+- [x] Team/academy registration with bcrypt password hashing
+- [x] JWT login and authenticated team routes
+- [x] All 37 states/FCT and 774 LGAs
+- [x] Verified-team directory with state, LGA, and category filters
+- [x] Paystack payment initialization, verification, signed webhook, ownership checks, and review-cycle consumption
+- [x] Private verification-document upload for REGISTRATION, TEAM_ID, OWNER_ID, and OTHER
+- [x] PDF/JPEG/PNG validation, 10 MiB document limit, SHA-256 metadata, private Supabase S3-compatible storage
+- [x] Admin document listing, secure private viewing, approval, and rejection
+- [x] Resubmission history with one active document per team/type
+- [x] Required-document policy before review submission/resubmission and final team approval
+- [x] Admin team approval/rejection; one-year verification and seven-day rejection resubmission window
+- [x] Match request creation, acceptance, decline, cancellation, completion, history, and expiry
+- [x] Private accepted-match chat
+- [x] Health and database-readiness endpoints
+- [x] HTTP server timeouts and bounded request bodies
+- [x] Request-context propagation through core request database work
+- [x] Docker production image running as a non-root user
+- [x] GitHub Actions tests, vet, build, Docker build, and nationwide seed validation
 
-### Next development steps
+### Remaining production operations
 
-- [ ] Expand location seed data from Kano and Jigawa to all 36 Nigerian states plus the FCT and their LGAs
-- [ ] Add automated tests for registration, auth, authorization, location validation, verification state changes, payment/webhook idempotency, payment review-cycle consumption, match transitions, and private chat authorization
-- [ ] Add CI to run formatting, vetting, tests, and build on each change
-- [ ] Bound request bodies, set HTTP server timeouts, propagate request contexts throughout database and upstream calls, and use a shared connection pool
-- [ ] Add rate limits for login and payment endpoints, secret management, and an admin identity/role system instead of one shared key
-- [ ] Document consistent API contracts and JSON errors; add health/readiness endpoints and structured logs/metrics
-- [ ] Provide deployment configuration, TLS termination, database backups, migration rollout/rollback procedures, and operational monitoring
-- [ ] Run a staging end-to-end test with PostgreSQL and Paystack test keys before accepting real payments
+- [ ] Configure a Paystack secret in the production host before enabling real payment flows
+- [ ] Confirm the production host deploys from the protected/default release branch
+- [ ] Run a complete staging/production smoke test after final configuration
+- [ ] Add centralized logs/metrics, alerting, and a documented backup/restore drill
+- [ ] Consider a shared pgx connection pool and distributed/background job strategy before horizontal scaling
+- [ ] Replace the shared admin API key with individual admin identities/roles as the admin product grows
 
-## Local development
+## Architecture
 
-### Prerequisites
-
-Install Go 1.26 (or the version declared by `go.mod`) and PostgreSQL. Obtain Paystack **test** credentials for payment development.
-
-### Configuration
-
-Copy `.env.example` as a reference for required configuration. The application reads environment variables directly; do not commit real secrets.
-
-| Variable | Purpose |
+| Component | Responsibility |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Secret used to sign team JWTs |
-| `ADMIN_API_KEY` | Value supplied through `X-Admin-Key` on admin routes |
-| `PAYSTACK_SECRET_KEY` | Paystack test secret for local development |
-| `PORT` | Optional HTTP server port; defaults to `8080` |
+| `cmd/server` | Routing, startup validation, health/readiness, expiry scheduler, HTTP server |
+| `internal/auth` | Password hashing, login, JWT validation, team ownership |
+| `internal/teams` | Registration, directory, team review and verification lifecycle |
+| `internal/verification` | Document validation, private storage, admin review, team status |
+| `internal/payments` | Paystack initialization, verification, webhook |
+| `internal/matches` | Match lifecycle |
+| `internal/chat` | Accepted-match private messaging |
+| `internal/states` | State/LGA lookup |
+| `internal/admin` | Admin API-key protection |
+| `internal/database` | PostgreSQL connections |
+| `migrations` | Versioned PostgreSQL schema |
+| `seeds` | Nationwide Nigerian state/LGA data |
 
-Example:
+## Technology
+
+- Go 1.26
+- PostgreSQL / Neon
+- `pgx/v5`
+- Supabase private object storage through its S3-compatible API
+- Paystack
+- HS256 JWT + bcrypt
+- Docker
+- GitHub Actions
+
+## Configuration
+
+The application reads configuration from environment variables. Never commit production secrets.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `JWT_SECRET` | Yes | JWT signing secret |
+| `ADMIN_API_KEY` | Yes | Admin-route credential |
+| `PAYSTACK_SECRET_KEY` | For payments | Paystack server secret |
+| `PORT` | No | HTTP port; defaults to 8080 |
+| `VERIFICATION_STORAGE_PROVIDER` | For document storage | `supabase` or `local` |
+| `SUPABASE_STORAGE_BUCKET` | Supabase mode | Private bucket name |
+| `SUPABASE_S3_ENDPOINT` | Supabase mode | S3-compatible endpoint |
+| `SUPABASE_S3_REGION` | Supabase mode | Storage region |
+| `SUPABASE_S3_ACCESS_KEY_ID` | Supabase mode | Server-side access key |
+| `SUPABASE_S3_SECRET_ACCESS_KEY` | Supabase mode | Server-side secret key |
+| `VERIFICATION_STORAGE_DIR` | Local mode | Local private storage directory |
+
+For local development, use test credentials and follow `.env.example`.
+
+## Database setup
+
+Apply SQL files in `migrations/` in numeric order, then apply the nationwide location seed. Production migrations should be reviewed and applied deliberately rather than automatically at application startup.
+
+## API
+
+Team routes use `Authorization: Bearer <token>`. Admin routes use `X-Admin-Key`.
+
+| Method | Route | Access / purpose |
+| --- | --- | --- |
+| GET/HEAD | `/health` | Public liveness |
+| GET/HEAD | `/ready` | Public database readiness |
+| GET | `/api/states` | Public states/FCT |
+| GET | `/api/states/{id}/lgas` | Public LGAs |
+| GET | `/api/teams` | Public verified-team directory |
+| POST | `/api/teams` | Public registration |
+| POST | `/api/auth/login` | Public login |
+| POST | `/api/payments` | Authenticated owning team |
+| POST | `/api/payments/verify` | Authenticated owning team |
+| POST | `/api/payments/webhook` | Signed Paystack webhook |
+| POST | `/api/verification/documents` | Authenticated team document upload |
+| GET | `/api/verification/status` | Authenticated team's document status/history |
+| POST | `/api/teams/submit-review` | Authenticated owning team; payment/document gated |
+| GET | `/api/admin/verification/documents` | Admin document queue/history |
+| GET/HEAD | `/api/admin/verification/documents/view` | Admin private document retrieval |
+| POST | `/api/admin/verification/documents/approve` | Admin document approval |
+| POST | `/api/admin/verification/documents/reject` | Admin document rejection |
+| POST | `/api/teams/approve` | Admin final team approval |
+| POST | `/api/teams/reject` | Admin team rejection |
+| POST | `/api/matches` | Authenticated match creation |
+| POST | `/api/matches/accept` | Authenticated receiver |
+| POST | `/api/matches/decline` | Authenticated receiver |
+| POST | `/api/matches/cancel` | Authenticated sender |
+| POST | `/api/matches/complete` | Authenticated participant |
+| GET | `/api/matches/team` | Authenticated team history |
+| GET/POST | `/api/chat/messages` | Accepted-match participants |
+
+Normal JSON bodies are bounded; verification multipart uploads have a dedicated 10 MiB document limit.
+
+## Verification lifecycle
+
+1. A team registers and logs in.
+2. It uploads the required REGISTRATION, TEAM_ID, and OWNER_ID documents.
+3. Admin reviews each private document.
+4. The team completes its verification payment.
+5. Review submission requires the latest copy of all three required document types to be APPROVED.
+6. Admin final approval independently rechecks those required documents before marking the team VERIFIED.
+7. Approval lasts one year. A rejected team has a seven-day resubmission window; required documents are still enforced.
+8. Rejected document attempts remain as history while only the latest attempt for each type represents current status.
+
+## Development and CI
+
+Run locally:
 
 ```sh
-export DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/football_team_network?sslmode=disable'
-export JWT_SECRET='replace-with-a-long-random-secret'
-export ADMIN_API_KEY='replace-with-a-separate-random-secret'
-export PAYSTACK_SECRET_KEY='sk_test_replace_me'
-export PORT='8080'
+go mod download
+go test ./...
+go vet ./...
 go run ./cmd/server
 ```
 
-Apply the SQL files in `migrations/` in numeric order, then apply `seeds/001_states_lgas.sql`. Current committed seed coverage is Kano and Jigawa only.
+CI checks module tidiness, tests, vet, server compilation, production Docker build, and nationwide location-seed integrity.
 
-## API reference
+## Deployment
 
-`Authorization: Bearer <token>` is required for protected team routes. Admin routes use `X-Admin-Key: <ADMIN_API_KEY>`. JSON request bodies need `Content-Type: application/json`.
+A production Dockerfile is included. The service expects TLS termination and secret injection from the hosting platform. Health probes should use `/health`; readiness probes should use `/ready`.
 
-| Method | Route | Body / query | Access |
-| --- | --- | --- | --- |
-| GET | `/` | — | Public |
-| GET | `/api/states` | — | Public |
-| GET | `/api/states/{state_id}/lgas` | — | Public |
-| POST | `/api/teams` | Team registration fields | Public |
-| GET | `/api/teams` | Optional `state_id`, `lga_id`, `category` filters | Public |
-| POST | `/api/auth/login` | `email`, `password` | Public |
-| POST | `/api/payments` | `team_id` | Authenticated owning team JWT |
-| POST | `/api/payments/verify` | `reference` | Authenticated owning team JWT; reference must belong to the authenticated team |
-| POST | `/api/payments/webhook` | Paystack event and signature header | Paystack |
-| POST | `/api/teams/submit-review` | `team_id` | Authenticated owning team JWT |
-| POST | `/api/teams/approve` | `team_id` | Admin key |
-| POST | `/api/teams/reject` | `team_id`, `reason` | Admin key |
-| POST | `/api/matches` | `receiver_team_id`, RFC3339 `match_date`, `location`, optional `message` | Verified team JWT |
-| POST | `/api/matches/accept` | `match_request_id` | Verified receiver JWT |
-| POST | `/api/matches/decline` | `match_request_id` | Verified receiver JWT |
-| POST | `/api/matches/cancel` | `match_request_id` | Verified sender JWT |
-| POST | `/api/matches/complete` | `match_request_id` | Verified participant JWT |
-| GET | `/api/matches/team` | — | Verified team JWT |
-| GET | `/api/chat/messages?match_request_id=...` | `match_request_id` query | Accepted-match participant JWT |
-| POST | `/api/chat/messages` | `match_request_id`, `message` | Accepted-match participant JWT |
+Current hosted API:
 
-## Roadmap: MVP to production
+`https://football-team-network.onrender.com`
 
-1. **Complete nationwide location coverage:** expand the current Kano/Jigawa seed to all 36 states plus FCT and their LGAs, while preserving state/LGA relationship validation.
-2. **Test payment and verification lifecycle:** add automated coverage for authenticated ownership, manual verification, webhook idempotency, review payment consumption, rejected-team resubmission, active-verification blocking, and expired-team renewal.
-3. **Test the core journey:** cover register → login → pay → review → directory → match → accepted-match chat, including authorization and failure cases.
-4. **Reliable service:** add CI, connection pooling, request contexts/timeouts, rate limiting, health checks, logs, and metrics.
-5. **Release process:** add deployment configuration, TLS, staging with Paystack test mode, backups, migration rollout/rollback, monitoring, and managed secrets.
-6. **Production gate:** verify the complete workflow in staging before switching to production credentials.
+Before enabling production payments, configure `PAYSTACK_SECRET_KEY` privately in the hosting platform and test the complete payment webhook/review flow. Do not place secret values in GitHub, README files, screenshots, or chat messages.
 
-## Current limitations
+## Security notes
 
-- Location seed data currently covers Kano and Jigawa only; nationwide Nigeria coverage is not complete.
-- Automated tests and CI are not yet committed, including automated coverage of the new payment lifecycle rules.
-- Production deployment, monitoring, backup, and rollback configuration are not yet committed.
-- Expiry jobs run inside the HTTP process at startup and every hour; multiple replicas would each run them.
+- Passwords are bcrypt-hashed.
+- JWT-protected ownership checks prevent teams from acting on another team's payment/review resources.
+- Admin verification documents are served through authenticated backend routes rather than public storage URLs.
+- Upload types, sizes, extensions, and content signatures are validated.
+- A partial PostgreSQL unique index plus typed SQLSTATE handling protects concurrent active-document uploads.
+- HTTP timeouts and request-size limits reduce resource-exhaustion exposure.
+- Database errors and storage configuration details are not intentionally exposed to clients.
 
-This README tracks the current implemented backend and the remaining path to production.
+## License
+
+Add the project's chosen license before public distribution if one has not already been selected.
