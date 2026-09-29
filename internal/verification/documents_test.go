@@ -195,3 +195,26 @@ func TestGetTeamVerificationStatusRequiresAuthenticatedTeamBeforeDatabaseAccess(
 		t.Fatalf("expected 401, got %d", rec.Code)
 	}
 }
+
+
+func TestUploadDocumentRejectsNonPOSTBeforeValidation(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/verification/documents", nil)
+	rec := httptest.NewRecorder()
+
+	UploadDocument(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
+
+func TestUploadDocumentRequiresAuthenticatedTeamBeforeStorageOrDatabase(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/verification/documents", strings.NewReader(""))
+	rec := httptest.NewRecorder()
+
+	UploadDocument(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
