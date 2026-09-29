@@ -22,7 +22,7 @@ type LGA struct {
 }
 
 func GetStates(w http.ResponseWriter, r *http.Request) {
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -30,7 +30,7 @@ func GetStates(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	rows, err := conn.Query(
-		context.Background(),
+		r.Context(),
 		`SELECT id, name FROM states ORDER BY name`,
 	)
 	if err != nil {
@@ -58,6 +58,8 @@ func GetStates(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if err := rows.Err(); err != nil { http.Error(w, "Failed to read states", http.StatusInternalServerError); return }
+
 	json.NewEncoder(w).Encode(states)
 }
 
@@ -75,7 +77,7 @@ func GetLGAs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -83,7 +85,7 @@ func GetLGAs(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	rows, err := conn.Query(
-		context.Background(),
+		r.Context(),
 		`SELECT id, name, state_id
 		 FROM lgas
 		 WHERE state_id = $1
@@ -116,5 +118,7 @@ func GetLGAs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if err := rows.Err(); err != nil { http.Error(w, "Failed to read LGAs", http.StatusInternalServerError); return }
+
 	json.NewEncoder(w).Encode(lgas)
 }
