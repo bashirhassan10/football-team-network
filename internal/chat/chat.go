@@ -63,7 +63,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -167,7 +167,7 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return

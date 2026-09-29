@@ -84,7 +84,7 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -176,7 +176,7 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
@@ -287,7 +287,7 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid payment data", http.StatusBadRequest)
 		return
 	}
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
