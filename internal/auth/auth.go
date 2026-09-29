@@ -96,7 +96,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
