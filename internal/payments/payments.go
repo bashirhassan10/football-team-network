@@ -68,6 +68,7 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		TeamID int `json:"team_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -169,6 +170,7 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var request struct{ Reference string `json:"reference"` }
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err = json.NewDecoder(r.Body).Decode(&request); err != nil || request.Reference == "" {
 		http.Error(w, "Payment reference is required", http.StatusBadRequest)
 		return
@@ -255,6 +257,7 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "Failed to read webhook", http.StatusBadRequest)
