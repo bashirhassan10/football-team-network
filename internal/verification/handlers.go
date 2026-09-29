@@ -107,6 +107,12 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		_ = storage.Delete(context.Background(), document.StorageKey)
+		// The partial unique index also protects against two concurrent uploads
+		// passing the application-level active-document check at the same time.
+		if strings.Contains(err.Error(), "uq_verification_documents_active_team_type") {
+			http.Error(w, "A pending or approved document of this type already exists", http.StatusConflict)
+			return
+		}
 		http.Error(w, "Failed to save document metadata", http.StatusInternalServerError)
 		return
 	}
