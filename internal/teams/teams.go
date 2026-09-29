@@ -107,7 +107,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 
 	query += " ORDER BY team_name"
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -119,7 +119,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	rows, err := conn.Query(
-		context.Background(),
+		r.Context(),
 		query,
 		args...,
 	)
@@ -256,7 +256,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -270,7 +270,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	var lgaExists bool
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM lgas
@@ -300,7 +300,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err = conn.Exec(
-		context.Background(),
+		r.Context(),
 		`INSERT INTO teams (
 			team_name,
 			category,
@@ -375,7 +375,7 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -389,7 +389,7 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	var hasSuccessfulPayment bool
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM payments
@@ -418,7 +418,7 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE teams
 		SET verification_status = 'PENDING_REVIEW',
 			approved_at = NULL,
@@ -496,7 +496,7 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -508,7 +508,7 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE teams
 		SET verification_status = 'VERIFIED',
 			approved_at = NOW(),
@@ -602,7 +602,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := database.Connect()
+	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(
 			w,
@@ -614,7 +614,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.Background())
 
 	result, err := conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE teams
 		SET verification_status = 'REJECTED',
 			rejection_reason = $1,
@@ -678,7 +678,7 @@ func ExpireVerifiedTeams() error {
 	defer conn.Close(context.Background())
 
 	_, err = conn.Exec(
-		context.Background(),
+		r.Context(),
 		`UPDATE teams
 		SET verification_status = 'EXPIRED'
 		WHERE verification_status = 'VERIFIED'
@@ -699,7 +699,7 @@ func IsTeamVerified(teamID int) (bool, error) {
 	var verified bool
 
 	err = conn.QueryRow(
-		context.Background(),
+		r.Context(),
 		`SELECT EXISTS(
 			SELECT 1
 			FROM teams
