@@ -230,3 +230,74 @@ func ApproveDocument(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
 }
+
+
+func RejectDocument(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var request struct {
+		DocumentID      int64  `json:"document_id"`
+		ReviewedBy      string `json:"reviewed_by"`
+		RejectionReason string `json:"rejection_reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	request.ReviewedBy = strings.TrimSpace(request.ReviewedBy)
+	request.RejectionReason = strings.TrimSpace(request.RejectionReason)
+	if request.DocumentID <= 0 || request.ReviewedBy == "" || request.RejectionReason == "" {
+		http.Error(w, "document_id, reviewed_by and rejection_reason are required", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := database.Connect()
+	if err != nil {
+		http.Error(w, "Database connection failed", http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close(context.Background())
+
+	var response struct {
+		ID              int64  `json:"id"`
+		TeamID          int    `json:"team_id"`
+		Status          string `json:"status"`
+		RejectionReason string `json:"rejection_reason"`
+		ReviewedAt      string `json:"reviewed_at"`
+		ReviewedBy      string `json:"reviewed_by"`
+	}
+	var reviewedAt time.Time
+	err = conn.QueryRow(r.Context(), `
+		UPDATE verification_documents
+		SET status = 'REJECTED',
+		    rejection_reason = $2,
+		    reviewed_at = NOW(),
+		    reviewed_by = $3
+		WHERE id = $1
+		  AND status = 'PENDING'
+		RETURNING id, team_id, status, rejection_reason, reviewed_at, reviewed_by
+	`, request.DocumentID, request.RejectionReason, request.ReviewedBy).Scan(
+		&response.ID,
+		&response.TeamID,
+		&response.Status,
+		&response.RejectionReason,
+		&reviewedAt,
+		&response.ReviewedBy,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Pending verification document not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Failed to reject verification document", http.StatusInternalServerError)
+		return
+	}
+
+	response.ReviewedAt = reviewedAt.UTC().Format(time.RFC3339)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
+}
