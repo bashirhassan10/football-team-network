@@ -44,6 +44,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 		Message        string `json:"message"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err = json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)

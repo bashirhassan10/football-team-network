@@ -76,6 +76,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err := json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(
