@@ -3,6 +3,7 @@ package verification
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"football-team-network/internal/database"
@@ -32,6 +33,7 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 
 	storage, err := NewStorageFromEnv()
 	if err != nil {
+		log.Printf("verification storage configuration error: %v", err)
 		http.Error(w, "Verification storage is not configured", http.StatusServiceUnavailable)
 		return
 	}
