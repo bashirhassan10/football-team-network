@@ -82,3 +82,59 @@ func TestAuthenticatedTeamIDRejectsMissingContext(t *testing.T) {
 		t.Fatal("expected missing authenticated team to fail")
 	}
 }
+
+
+func TestListDocumentsRejectsNonGETBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/verification/documents", nil)
+	rec := httptest.NewRecorder()
+
+	ListDocuments(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
+
+func TestApproveDocumentRejectsNonPOSTBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/verification/documents/approve", nil)
+	rec := httptest.NewRecorder()
+
+	ApproveDocument(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
+
+func TestApproveDocumentValidatesRequestBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/verification/documents/approve", strings.NewReader(`{"document_id":0,"reviewed_by":""}`))
+	rec := httptest.NewRecorder()
+
+	ApproveDocument(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestRejectDocumentRequiresRejectionReasonBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/verification/documents/reject", strings.NewReader(`{"document_id":1,"reviewed_by":"admin","rejection_reason":"   "}`))
+	rec := httptest.NewRecorder()
+
+	RejectDocument(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestRejectDocumentRejectsNonPOSTBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/verification/documents/reject", nil)
+	rec := httptest.NewRecorder()
+
+	RejectDocument(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
