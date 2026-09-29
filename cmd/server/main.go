@@ -222,7 +222,16 @@ func main() {
 
 	fmt.Println("Server running on port", port)
 
-	err = http.ListenAndServe(":"+port, nil)
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           http.DefaultServeMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	err = server.ListenAndServe()
 	if err != nil {
 		fmt.Println("Server error:", err)
 	}
