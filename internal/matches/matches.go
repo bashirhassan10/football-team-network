@@ -636,7 +636,7 @@ func ExpirePendingMatches() error {
 	defer conn.Close(context.Background())
 
 	_, err = conn.Exec(
-		r.Context(),
+		context.Background(),
 		`UPDATE match_requests
 		SET status = 'EXPIRED',
 		    updated_at = NOW()
