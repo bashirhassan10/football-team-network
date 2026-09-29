@@ -136,6 +136,11 @@ func main() {
 	)
 
 	http.HandleFunc(
+		"/api/verification/status",
+		auth.Middleware(verification.GetTeamVerificationStatus),
+	)
+
+	http.HandleFunc(
 		"/api/admin/verification/documents",
 		admin.Auth(verification.ListDocuments),
 	)
