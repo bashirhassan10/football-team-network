@@ -64,6 +64,31 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A team can enter admin review only after its required current verification
+	// documents are present and approved. The latest attempt for each type wins.
+	var approvedRequiredDocuments bool
+	err = tx.QueryRow(
+		r.Context(),
+		`WITH latest AS (
+			SELECT DISTINCT ON (document_type) document_type, status
+			FROM verification_documents
+			WHERE team_id = $1
+			  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+			ORDER BY document_type, uploaded_at DESC, id DESC
+		)
+		SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED')
+		FROM latest`,
+		request.TeamID,
+	).Scan(&approvedRequiredDocuments)
+	if err != nil {
+		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
+		return
+	}
+	if !approvedRequiredDocuments {
+		http.Error(w, "REGISTRATION, TEAM_ID and OWNER_ID documents must all be approved before review submission", http.StatusBadRequest)
+		return
+	}
+
 	// A rejection resubmission belongs to the already-paid review cycle, so it
 	// must not consume a second payment during the seven-day correction window.
 	if canResubmit {
@@ -97,31 +122,6 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 
 	if verificationStatus != "UNVERIFIED" {
 		http.Error(w, "Team cannot start a new verification review from its current status", http.StatusBadRequest)
-		return
-	}
-
-	// A team can enter admin review only after its required current verification
-	// documents are present and approved. The latest attempt for each type wins.
-	var approvedRequiredDocuments bool
-	err = tx.QueryRow(
-		r.Context(),
-		`WITH latest AS (
-			SELECT DISTINCT ON (document_type) document_type, status
-			FROM verification_documents
-			WHERE team_id = $1
-			  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
-			ORDER BY document_type, uploaded_at DESC, id DESC
-		)
-		SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED')
-		FROM latest`,
-		request.TeamID,
-	).Scan(&approvedRequiredDocuments)
-	if err != nil {
-		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
-		return
-	}
-	if !approvedRequiredDocuments {
-		http.Error(w, "REGISTRATION, TEAM_ID and OWNER_ID documents must all be approved before review submission", http.StatusBadRequest)
 		return
 	}
 
