@@ -351,7 +351,7 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	teamID, err := authenticatedTeamID(r)
+	teamID, err := AuthenticatedTeamID(r)
 	if err != nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
