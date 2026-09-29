@@ -13,6 +13,7 @@ import (
 	"football-team-network/internal/database"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type DocumentResponse struct {
@@ -109,7 +110,8 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 		_ = storage.Delete(context.Background(), document.StorageKey)
 		// The partial unique index also protects against two concurrent uploads
 		// passing the application-level active-document check at the same time.
-		if strings.Contains(err.Error(), "uq_verification_documents_active_team_type") {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uq_verification_documents_active_team_type" {
 			http.Error(w, "A pending or approved document of this type already exists", http.StatusConflict)
 			return
 		}
