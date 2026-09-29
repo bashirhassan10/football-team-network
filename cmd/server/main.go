@@ -141,6 +141,11 @@ func main() {
 	)
 
 	http.HandleFunc(
+		"/api/admin/verification/documents/view",
+		admin.Auth(verification.ViewDocument),
+	)
+
+	http.HandleFunc(
 		"/api/admin/verification/documents/approve",
 		admin.Auth(verification.ApproveDocument),
 	)
