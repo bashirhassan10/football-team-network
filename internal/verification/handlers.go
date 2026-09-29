@@ -3,6 +3,7 @@ package verification
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"football-team-network/internal/database"
@@ -30,15 +31,20 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storedPath, err := StorePrivate(document)
+	storage, err := NewStorageFromEnv()
 	if err != nil {
+		log.Printf("verification storage configuration error: %v", err)
+		http.Error(w, "Verification storage is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	if err := storage.Put(r.Context(), document); err != nil {
 		http.Error(w, "Failed to store document", http.StatusInternalServerError)
 		return
 	}
 
 	conn, err := database.Connect()
 	if err != nil {
-		RemovePrivate(storedPath)
+		_ = storage.Delete(context.Background(), document.StorageKey)
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
 		return
 	}
@@ -68,7 +74,7 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 		&response.Status,
 	)
 	if err != nil {
-		RemovePrivate(storedPath)
+		_ = storage.Delete(context.Background(), document.StorageKey)
 		http.Error(w, "Failed to save document metadata", http.StatusInternalServerError)
 		return
 	}
