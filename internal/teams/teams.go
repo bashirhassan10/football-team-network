@@ -175,6 +175,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	var team Team
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err := json.NewDecoder(r.Body).Decode(&team)
 	if err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -354,6 +355,7 @@ func SubmitForReview(w http.ResponseWriter, r *http.Request) {
 		TeamID int `json:"team_id"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err := json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(
@@ -559,6 +561,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	err := json.NewDecoder(r.Body).Decode(&request)
 	if err != nil {
 		http.Error(
