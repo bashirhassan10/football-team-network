@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 type DocumentStorage interface {
 	Put(ctx context.Context, document *ValidatedDocument) error
 	Delete(ctx context.Context, storageKey string) error
+	Get(ctx context.Context, storageKey string) ([]byte, error)
 }
 
 type LocalStorage struct {
@@ -29,6 +31,7 @@ type LocalStorage struct {
 type s3API interface {
 	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 }
 
 type SupabaseStorage struct {
@@ -125,6 +128,33 @@ func (s *SupabaseStorage) Put(ctx context.Context, document *ValidatedDocument) 
 	return nil
 }
 
+func (s *SupabaseStorage) Get(ctx context.Context, storageKey string) ([]byte, error) {
+	if s == nil || s.client == nil || strings.TrimSpace(s.bucket) == "" {
+		return nil, errors.New("supabase storage is not configured")
+	}
+	if strings.TrimSpace(storageKey) == "" {
+		return nil, errors.New("invalid verification storage key")
+	}
+
+	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(storageKey),
+	})
+	if err != nil {
+		return nil, errors.New("failed to retrieve verification document")
+	}
+	defer output.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(output.Body, 10485761))
+	if err != nil {
+		return nil, errors.New("failed to read verification document")
+	}
+	if len(data) > 10485760 {
+		return nil, errors.New("verification document exceeds size limit")
+	}
+	return data, nil
+}
+
 func (s *SupabaseStorage) Delete(ctx context.Context, storageKey string) error {
 	if s == nil || s.client == nil || strings.TrimSpace(s.bucket) == "" {
 		return errors.New("supabase storage is not configured")
@@ -185,6 +215,24 @@ func (s *LocalStorage) Put(ctx context.Context, document *ValidatedDocument) err
 		return errors.New("failed to finalize verification document")
 	}
 	return nil
+}
+
+func (s *LocalStorage) Get(ctx context.Context, storageKey string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	path, err := s.safePath(storageKey)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.New("failed to retrieve verification document")
+	}
+	if len(data) > 10485760 {
+		return nil, errors.New("verification document exceeds size limit")
+	}
+	return data, nil
 }
 
 func (s *LocalStorage) Delete(ctx context.Context, storageKey string) error {

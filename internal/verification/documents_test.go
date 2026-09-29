@@ -138,3 +138,37 @@ func TestRejectDocumentRejectsNonPOSTBeforeDatabaseAccess(t *testing.T) {
 		t.Fatalf("expected 405, got %d", rec.Code)
 	}
 }
+
+
+func TestViewDocumentRejectsInvalidDocumentIDBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/verification/documents/view?document_id=abc", nil)
+	rec := httptest.NewRecorder()
+
+	ViewDocument(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestViewDocumentRejectsMissingDocumentIDBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/verification/documents/view", nil)
+	rec := httptest.NewRecorder()
+
+	ViewDocument(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestViewDocumentRejectsUnsupportedMethodBeforeDatabaseAccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/verification/documents/view?document_id=1", nil)
+	rec := httptest.NewRecorder()
+
+	ViewDocument(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}

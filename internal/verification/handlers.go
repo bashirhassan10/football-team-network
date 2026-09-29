@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -300,4 +301,30 @@ func RejectDocument(w http.ResponseWriter, r *http.Request) {
 	response.ReviewedAt = reviewedAt.UTC().Format(time.RFC3339)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+func ViewDocument(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
+	id, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("document_id")), 10, 64)
+	if err != nil || id <= 0 { http.Error(w, "Valid document_id is required", http.StatusBadRequest); return }
+	conn, err := database.Connect()
+	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
+	defer conn.Close(context.Background())
+	var key, filename, contentType string
+	err = conn.QueryRow(r.Context(), "SELECT storage_key, original_filename, content_type FROM verification_documents WHERE id = $1", id).Scan(&key, &filename, &contentType)
+	if errors.Is(err, pgx.ErrNoRows) { http.Error(w, "Verification document not found", http.StatusNotFound); return }
+	if err != nil { http.Error(w, "Failed to load verification document", http.StatusInternalServerError); return }
+	storage, err := NewStorageFromEnv()
+	if err != nil { http.Error(w, "Verification storage is not configured", http.StatusServiceUnavailable); return }
+	data, err := storage.Get(r.Context(), key)
+	if err != nil { http.Error(w, "Failed to retrieve verification document", http.StatusInternalServerError); return }
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if r.Method == http.MethodHead { w.WriteHeader(http.StatusOK); return }
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+	_ = filename
 }
