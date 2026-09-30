@@ -200,6 +200,9 @@ func main() {
 		auth.Login,
 	)
 
+	http.HandleFunc("/api/auth/forgot-password", auth.ForgotPassword)
+	http.HandleFunc("/api/auth/reset-password", auth.ResetPassword)
+
 	http.HandleFunc(
 		"/api/payments",
 		auth.Middleware(auth.RequireTeamOwnership(payments.CreatePayment)),

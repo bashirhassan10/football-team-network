@@ -1,10 +1,13 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -62,105 +65,109 @@ func GenerateToken(teamID int) (string, error) {
 
 // Login checks email and password and returns a JWT token.
 func Login(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(
-			w,
-			"Method not allowed",
-			http.StatusMethodNotAllowed,
-		)
-		return
-	}
-
-	var request struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
-
+	if r.Method != http.MethodPost { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
+	var request struct { Email string `json:"email"`; Password string `json:"password"` }
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	err := json.NewDecoder(r.Body).Decode(&request)
-	if err != nil {
-		http.Error(
-			w,
-			"Invalid request body",
-			http.StatusBadRequest,
-		)
-		return
-	}
-
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil { http.Error(w, "Invalid request body", http.StatusBadRequest); return }
 	request.Email = strings.TrimSpace(request.Email)
-
-	if request.Email == "" || request.Password == "" {
-		http.Error(
-			w,
-			"Email and password are required",
-			http.StatusBadRequest,
-		)
-		return
-	}
+	if request.Email == "" || request.Password == "" { http.Error(w, "Email and password are required", http.StatusBadRequest); return }
 
 	conn, err := database.ConnectContext(r.Context())
-	if err != nil {
-		http.Error(
-			w,
-			"Database connection failed",
-			http.StatusInternalServerError,
-		)
-		return
-	}
+	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
+
+	rows, err := conn.Query(r.Context(), `SELECT id, team_name, password_hash FROM teams WHERE LOWER(email) = LOWER($1) ORDER BY created_at ASC, id ASC`, request.Email)
+	if err != nil { http.Error(w, "Invalid email or password", http.StatusUnauthorized); return }
+	defer rows.Close()
 
 	var teamID int
 	var teamName string
-	var passwordHash string
-
-	err = conn.QueryRow(
-		r.Context(),
-		`SELECT id, team_name, password_hash
-		FROM teams
-		WHERE LOWER(email) = LOWER($1)`,
-		request.Email,
-	).Scan(
-		&teamID,
-		&teamName,
-		&passwordHash,
-	)
-
-	if err != nil {
-		http.Error(
-			w,
-			"Invalid email or password",
-			http.StatusUnauthorized,
-		)
-		return
+	matched := false
+	for rows.Next() {
+		var id int
+		var name, passwordHash string
+		if err := rows.Scan(&id, &name, &passwordHash); err != nil { continue }
+		if CheckPassword(request.Password, passwordHash) { teamID, teamName, matched = id, name, true; break }
 	}
-
-	if !CheckPassword(request.Password, passwordHash) {
-		http.Error(
-			w,
-			"Invalid email or password",
-			http.StatusUnauthorized,
-		)
-		return
-	}
+	if !matched { http.Error(w, "Invalid email or password", http.StatusUnauthorized); return }
 
 	token, err := GenerateToken(teamID)
-	if err != nil {
-		http.Error(
-			w,
-			"Failed to generate token",
-			http.StatusInternalServerError,
-		)
-		return
-	}
-
+	if err != nil { http.Error(w, "Failed to generate token", http.StatusInternalServerError); return }
 	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{"message":"Login successful","team_id":teamID,"team_name":teamName,"token":token})
+}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message":   "Login successful",
-		"team_id":   teamID,
-		"team_name": teamName,
-		"token":     token,
+// ForgotPassword sends a short-lived reset link without revealing whether an account exists.
+func ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
+	var request struct { Email string `json:"email"` }
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil { http.Error(w, "Invalid request body", http.StatusBadRequest); return }
+	request.Email = strings.TrimSpace(request.Email)
+	if request.Email == "" { http.Error(w, "Email is required", http.StatusBadRequest); return }
+
+	// Always return the same public response to prevent account enumeration.
+	generic := func() { w.Header().Set("Content-Type", "application/json"); json.NewEncoder(w).Encode(map[string]string{"message":"If that email is registered, a password reset link has been sent."}) }
+
+	conn, err := database.ConnectContext(r.Context())
+	if err != nil { generic(); return }
+	defer conn.Close(context.Background())
+
+	var teamID int
+	var email string
+	err = conn.QueryRow(r.Context(), `SELECT id, email FROM teams WHERE LOWER(email)=LOWER($1) ORDER BY CASE WHEN verification_status='VERIFIED' THEN 0 ELSE 1 END, created_at ASC, id ASC LIMIT 1`, request.Email).Scan(&teamID, &email)
+	if err != nil { generic(); return }
+
+	secret := os.Getenv("JWT_SECRET")
+	appURL := strings.TrimRight(os.Getenv("APP_URL"), "/")
+	apiKey := os.Getenv("RESEND_API_KEY")
+	from := os.Getenv("EMAIL_FROM")
+	if secret == "" || appURL == "" || apiKey == "" || from == "" { generic(); return }
+
+	claims := jwt.MapClaims{"team_id":teamID,"email":email,"purpose":"password_reset","exp":time.Now().Add(30*time.Minute).Unix()}
+	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	token, err := t.SignedString([]byte(secret))
+	if err != nil { generic(); return }
+	resetURL := appURL + "/reset-password?token=" + url.QueryEscape(token)
+
+	payload, _ := json.Marshal(map[string]interface{}{
+		"from": from, "to": []string{email}, "subject": "Reset your Football Team Network password",
+		"html": fmt.Sprintf("<p>We received a request to reset your Football Team Network password.</p><p><a href=\"%s\">Reset password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>", resetURL),
 	})
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(payload))
+	if err == nil {
+		req.Header.Set("Authorization", "Bearer "+apiKey); req.Header.Set("Content-Type", "application/json")
+		resp, sendErr := (&http.Client{Timeout:10*time.Second}).Do(req)
+		if sendErr == nil { resp.Body.Close() }
+	}
+	generic()
+}
+
+// ResetPassword validates the reset token and stores a new bcrypt password.
+func ResetPassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
+	var request struct { Token string `json:"token"`; Password string `json:"password"` }
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil { http.Error(w, "Invalid request body", http.StatusBadRequest); return }
+	if request.Token == "" || len(request.Password) < 8 { http.Error(w, "A valid token and password of at least 8 characters are required", http.StatusBadRequest); return }
+
+	secret := os.Getenv("JWT_SECRET")
+	token, err := jwt.Parse(request.Token, func(token *jwt.Token)(interface{},error){ if token.Method != jwt.SigningMethodHS256 { return nil, errors.New("unexpected signing method") }; return []byte(secret),nil })
+	if err != nil || !token.Valid { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || claims["purpose"] != "password_reset" { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
+	idFloat, ok := claims["team_id"].(float64)
+	if !ok { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
+
+	hash, err := HashPassword(request.Password)
+	if err != nil { http.Error(w, "Failed to secure password", http.StatusInternalServerError); return }
+	conn, err := database.ConnectContext(r.Context())
+	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
+	defer conn.Close(context.Background())
+	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2`, hash, int(idFloat))
+	if err != nil || result.RowsAffected() != 1 { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message":"Password reset successfully. You can now sign in."})
 }
 
 // Middleware protects routes using JWT authentication.
