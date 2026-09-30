@@ -267,6 +267,17 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
+	var emailExists bool
+	err = conn.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM teams WHERE LOWER(email)=LOWER($1))`, team.Email).Scan(&emailExists)
+	if err != nil {
+		http.Error(w, "Failed to validate email", http.StatusInternalServerError)
+		return
+	}
+	if emailExists {
+		http.Error(w, "An account with this email already exists", http.StatusConflict)
+		return
+	}
+
 	var lgaExists bool
 
 	err = conn.QueryRow(
