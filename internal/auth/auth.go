@@ -87,6 +87,8 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	request.Email = strings.TrimSpace(request.Email)
+
 	if request.Email == "" || request.Password == "" {
 		http.Error(
 			w,
@@ -115,7 +117,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		`SELECT id, team_name, password_hash
 		FROM teams
-		WHERE email = $1`,
+		WHERE LOWER(email) = LOWER($1)`,
 		request.Email,
 	).Scan(
 		&teamID,
