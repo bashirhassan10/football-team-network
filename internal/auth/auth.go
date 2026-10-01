@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -135,10 +137,29 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		"html": fmt.Sprintf("<p>We received a request to reset your Football Team Network password.</p><p><a href=\"%s\">Reset password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>", resetURL),
 	})
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(payload))
-	if err == nil {
-		req.Header.Set("Authorization", "Bearer "+apiKey); req.Header.Set("Content-Type", "application/json")
-		resp, sendErr := (&http.Client{Timeout:10*time.Second}).Do(req)
-		if sendErr == nil { resp.Body.Close() }
+	if err != nil {
+		log.Printf("password reset email: failed to create Resend request: %v", err)
+		generic()
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, sendErr := (&http.Client{Timeout:10*time.Second}).Do(req)
+	if sendErr != nil {
+		log.Printf("password reset email: Resend request failed: %v", sendErr)
+		generic()
+		return
+	}
+	defer resp.Body.Close()
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	if readErr != nil {
+		log.Printf("password reset email: Resend returned HTTP %d; response body could not be read: %v", resp.StatusCode, readErr)
+	} else if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		log.Printf("password reset email: Resend returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	} else {
+		log.Printf("password reset email: accepted by Resend (HTTP %d) for team_id=%d", resp.StatusCode, teamID)
 	}
 	generic()
 }
