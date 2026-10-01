@@ -111,25 +111,38 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	// Always return the same public response to prevent account enumeration.
 	generic := func() { w.Header().Set("Content-Type", "application/json"); json.NewEncoder(w).Encode(map[string]string{"message":"If that email is registered, a password reset link has been sent."}) }
 
+	log.Printf("password reset: request received")
 	conn, err := database.ConnectContext(r.Context())
-	if err != nil { generic(); return }
+	if err != nil { log.Printf("password reset: database connection failed: %v", err); generic(); return }
 	defer conn.Close(context.Background())
 
 	var teamID int
 	var email string
 	err = conn.QueryRow(r.Context(), `SELECT id, email FROM teams WHERE LOWER(email)=LOWER($1) ORDER BY CASE WHEN verification_status='VERIFIED' THEN 0 ELSE 1 END, created_at ASC, id ASC LIMIT 1`, request.Email).Scan(&teamID, &email)
-	if err != nil { generic(); return }
+	if err != nil { log.Printf("password reset: account lookup did not produce a reset target: %v", err); generic(); return }
+	log.Printf("password reset: reset target found (team_id=%d)", teamID)
 
 	secret := os.Getenv("JWT_SECRET")
 	appURL := strings.TrimRight(os.Getenv("APP_URL"), "/")
 	apiKey := os.Getenv("RESEND_API_KEY")
 	from := os.Getenv("EMAIL_FROM")
-	if secret == "" || appURL == "" || apiKey == "" || from == "" { generic(); return }
+	missing := make([]string, 0, 4)
+	if secret == "" { missing = append(missing, "JWT_SECRET") }
+	if appURL == "" { missing = append(missing, "APP_URL") }
+	if apiKey == "" { missing = append(missing, "RESEND_API_KEY") }
+	if from == "" { missing = append(missing, "EMAIL_FROM") }
+	if len(missing) > 0 {
+		log.Printf("password reset: missing configuration: %s", strings.Join(missing, ", "))
+		generic()
+		return
+	}
+	log.Printf("password reset: required configuration present")
 
 	claims := jwt.MapClaims{"team_id":teamID,"email":email,"purpose":"password_reset","exp":time.Now().Add(30*time.Minute).Unix()}
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token, err := t.SignedString([]byte(secret))
-	if err != nil { generic(); return }
+	if err != nil { log.Printf("password reset: failed to sign reset token: %v", err); generic(); return }
+	log.Printf("password reset: reset token created")
 	resetURL := appURL + "/reset-password?token=" + url.QueryEscape(token)
 
 	payload, _ := json.Marshal(map[string]interface{}{
