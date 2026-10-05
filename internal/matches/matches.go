@@ -21,6 +21,7 @@ type MatchRequest struct {
 	Status         string     `json:"status"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      *time.Time `json:"updated_at"`
+	ViewerRole     string     `json:"viewer_role,omitempty"`
 }
 
 func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
@@ -724,6 +725,12 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, "Failed to read match request", http.StatusInternalServerError)
 			return
+		}
+
+		if match.SenderTeamID == teamID {
+			match.ViewerRole = "SENDER"
+		} else {
+			match.ViewerRole = "RECEIVER"
 		}
 
 		matchRequests = append(matchRequests, match)
