@@ -3,12 +3,15 @@ package matches
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"football-team-network/internal/database"
 	"football-team-network/internal/teams"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type MatchRequest struct {
@@ -179,6 +182,16 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "match_requests_pending_team_pair_unique" {
+			http.Error(
+				w,
+				"A pending match request already exists between these teams",
+				http.StatusConflict,
+			)
+			return
+		}
+
 		http.Error(
 			w,
 			"Failed to create match request",
