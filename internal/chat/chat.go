@@ -140,7 +140,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(message)
 }
 
-// GetMessages returns messages for an accepted match.
+// GetMessages returns messages for an accepted or completed match.
 func GetMessages(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -182,7 +182,7 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 			SELECT 1
 			FROM match_requests
 			WHERE id = $1
-			AND status = 'ACCEPTED'
+			AND status IN ('ACCEPTED', 'COMPLETED')
 			AND (
 				sender_team_id = $2
 				OR receiver_team_id = $2
@@ -200,7 +200,7 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 	if !allowed {
 		http.Error(
 			w,
-			"Chat is only available to teams in an accepted match",
+			"Chat history is only available to teams in an accepted or completed match",
 			http.StatusForbidden,
 		)
 		return
