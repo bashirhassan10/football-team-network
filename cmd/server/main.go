@@ -186,6 +186,7 @@ func main() {
 		auth.Middleware(matches.CancelMatchRequest),
 	)
 
+	http.HandleFunc("/api/matches/result", auth.Middleware(matches.SubmitMatchResult))
 	http.HandleFunc(
 		"/api/matches/complete",
 		auth.Middleware(matches.CompleteMatchRequest),
