@@ -114,6 +114,7 @@ func main() {
 	http.HandleFunc("/api/states/", states.GetLGAs)
 
 	http.HandleFunc("/api/teams", teams.HandleTeams)
+	http.HandleFunc("/api/teams/", teams.GetPublicTeamProfile)
 
 	http.HandleFunc(
 		"/api/admin/teams/pending-review",
