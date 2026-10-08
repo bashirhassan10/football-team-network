@@ -189,7 +189,7 @@ func main() {
 	http.HandleFunc("/api/matches/result", auth.Middleware(matches.SubmitMatchResult))
 	http.HandleFunc(
 		"/api/matches/complete",
-		auth.Middleware(matches.CompleteMatchRequest),
+		func(w http.ResponseWriter, r *http.Request) { http.Error(w, "Submit matching scores through /api/matches/result", http.StatusGone) },
 	)
 
 	http.HandleFunc(
