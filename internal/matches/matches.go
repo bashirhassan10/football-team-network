@@ -25,6 +25,9 @@ type MatchRequest struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      *time.Time `json:"updated_at"`
 	ViewerRole     string     `json:"viewer_role,omitempty"`
+	SenderScore    *int       `json:"sender_score,omitempty"`
+	ReceiverScore  *int       `json:"receiver_score,omitempty"`
+	ResultPending  bool       `json:"result_pending"`
 }
 
 func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
@@ -704,11 +707,14 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := conn.Query(
 		r.Context(),
-		`SELECT id, sender_team_id, receiver_team_id, match_date,
-		        location, message, status, created_at, updated_at
-		 FROM match_requests
-		 WHERE sender_team_id = $1 OR receiver_team_id = $1
-		 ORDER BY created_at DESC`,
+		`SELECT m.id, m.sender_team_id, m.receiver_team_id, m.match_date,
+		        m.location, m.message, m.status, m.created_at, m.updated_at,
+		        res.sender_score, res.receiver_score,
+		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1)
+		 FROM match_requests m
+		 LEFT JOIN match_results res ON res.match_request_id=m.id
+		 WHERE m.sender_team_id = $1 OR m.receiver_team_id = $1
+		 ORDER BY m.created_at DESC`,
 		teamID,
 	)
 
@@ -733,6 +739,9 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 			&match.Status,
 			&match.CreatedAt,
 			&match.UpdatedAt,
+			&match.SenderScore,
+			&match.ReceiverScore,
+			&match.ResultPending,
 		)
 
 		if err != nil {
