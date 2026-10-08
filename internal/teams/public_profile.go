@@ -3,11 +3,13 @@ package teams
 import (
  "context"
  "encoding/json"
+ "errors"
  "net/http"
  "strconv"
  "strings"
 
  "football-team-network/internal/database"
+ "github.com/jackc/pgx/v5"
 )
 
 // GetPublicTeamProfile exposes only directory-safe information for an actively verified team.
@@ -55,7 +57,7 @@ func GetPublicTeamProfile(w http.ResponseWriter, r *http.Request) {
   &profile.PitchAddress, &profile.VerificationStatus, &profile.StateID,
   &profile.LGAID, &profile.StateName, &profile.LGAName)
  if err != nil {
-  if err.Error() == "no rows in result set" {
+  if errors.Is(err, pgx.ErrNoRows) {
    http.Error(w, "Verified team not found", http.StatusNotFound)
    return
   }
