@@ -116,6 +116,10 @@ func main() {
 	http.HandleFunc("/api/teams", teams.HandleTeams)
 	http.HandleFunc("/api/teams/", teams.GetPublicTeamProfile)
 
+	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
+	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
+	http.HandleFunc("/api/team/settings", auth.Middleware(teams.AccountSettings))
+
 	http.HandleFunc(
 		"/api/admin/teams/pending-review",
 		admin.Auth(teams.ListPendingReviewTeams),
