@@ -687,17 +687,6 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	verified, err := teams.IsTeamVerified(teamID)
-	if err != nil {
-		http.Error(w, "Failed to check team", http.StatusInternalServerError)
-		return
-	}
-
-	if !verified {
-		http.Error(w, "Team must be verified", http.StatusForbidden)
-		return
-	}
-
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
