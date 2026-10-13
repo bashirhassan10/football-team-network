@@ -1,0 +1,22 @@
+name: GPS staging backend checks
+on:
+  push:
+    branches: [feat/pitch-geolocation-staging-ready]
+  pull_request:
+    branches: [staging]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Format check
+        run: test -z "$(gofmt -l internal/teams/settings.go)"
+      - name: Run Go tests
+        run: go test ./...
+      - name: Build backend
+        run: go build -o /tmp/nfn-server ./cmd/server
