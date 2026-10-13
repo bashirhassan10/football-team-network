@@ -2,6 +2,8 @@ package teams
 
 import (
  "context"
+ "bytes"
+ "io"
  "encoding/json"
  "math"
  "net/http"
@@ -53,9 +55,17 @@ func AccountSettings(w http.ResponseWriter, r *http.Request) {
    PitchLongitude *float64 `json:"pitch_longitude"`
   }
   r.Body = http.MaxBytesReader(w, r.Body, 4096)
-  d := json.NewDecoder(r.Body)
+  body, readErr := io.ReadAll(r.Body)
+  if readErr != nil { http.Error(w, "Invalid settings", http.StatusBadRequest); return }
+  d := json.NewDecoder(bytes.NewReader(body))
   d.DisallowUnknownFields()
   if d.Decode(&v) != nil { http.Error(w, "Invalid settings", http.StatusBadRequest); return }
+  var fields map[string]json.RawMessage
+  if json.Unmarshal(body, &fields) != nil { http.Error(w, "Invalid settings", http.StatusBadRequest); return }
+  _, hasLat := fields["pitch_latitude"]
+  _, hasLon := fields["pitch_longitude"]
+  if hasLat != hasLon { http.Error(w, "Both GPS fields must be supplied together", http.StatusBadRequest); return }
+  gpsProvided := hasLat && hasLon
   v.ContactName = strings.TrimSpace(v.ContactName)
   v.Phone = strings.TrimSpace(v.Phone)
   v.PitchAddress = strings.TrimSpace(v.PitchAddress)
@@ -71,7 +81,7 @@ func AccountSettings(w http.ResponseWriter, r *http.Request) {
    v.PitchName = &name
   }
   // Legacy clients omit GPS fields: preserve existing GPS data instead of erasing it.
-  tag, err := db.Exec(r.Context(), `UPDATE teams SET contact_name=$1, phone=$2, pitch_address=$3, pitch_name=COALESCE($4,pitch_name), pitch_latitude=COALESCE($5,pitch_latitude), pitch_longitude=COALESCE($6,pitch_longitude) WHERE id=$7`, v.ContactName, v.Phone, v.PitchAddress, v.PitchName, v.PitchLatitude, v.PitchLongitude, id)
+  tag, err := db.Exec(r.Context(), `UPDATE teams SET contact_name=$1, phone=$2, pitch_address=$3, pitch_name=COALESCE($4,pitch_name), pitch_latitude=CASE WHEN $8::boolean THEN $5 ELSE pitch_latitude END, pitch_longitude=CASE WHEN $8::boolean THEN $6 ELSE pitch_longitude END WHERE id=$7`, v.ContactName, v.Phone, v.PitchAddress, v.PitchName, v.PitchLatitude, v.PitchLongitude, id, gpsProvided)
   if err != nil { http.Error(w, "Unable to update settings", http.StatusInternalServerError); return }
   if tag.RowsAffected()==0 { http.Error(w, "Team not found", http.StatusNotFound); return }
   w.Header().Set("Content-Type", "application/json")
