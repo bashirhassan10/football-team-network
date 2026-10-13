@@ -9,6 +9,6 @@ ALTER TABLE teams
     ADD CONSTRAINT teams_pitch_coordinates_pair_check
     CHECK ((pitch_latitude IS NULL) = (pitch_longitude IS NULL)),
     ADD CONSTRAINT teams_pitch_latitude_range_check
-    CHECK (pitch_latitude IS NULL OR (isfinite(pitch_latitude) AND pitch_latitude BETWEEN -90 AND 90)),
+    CHECK (pitch_latitude IS NULL OR (pitch_latitude BETWEEN -90 AND 90)),
     ADD CONSTRAINT teams_pitch_longitude_range_check
-    CHECK (pitch_longitude IS NULL OR (isfinite(pitch_longitude) AND pitch_longitude BETWEEN -180 AND 180));
+    CHECK (pitch_longitude IS NULL OR (pitch_longitude BETWEEN -180 AND 180));
