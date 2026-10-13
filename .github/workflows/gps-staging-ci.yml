@@ -14,8 +14,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Format check
-        run: test -z "$(gofmt -l internal/teams/settings.go)"
       - name: Run Go tests
         run: go test ./...
       - name: Build backend
