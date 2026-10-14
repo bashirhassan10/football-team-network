@@ -35,7 +35,16 @@ func RequestEmailChange(w http.ResponseWriter, r *http.Request) {
  address, err := mail.ParseAddress(input.Email)
  if err!=nil || address.Address!=input.Email || len(input.Email)>254 { http.Error(w,"Invalid email",400); return }
  secret, from, apiKey, appURL := os.Getenv("JWT_SECRET"),os.Getenv("EMAIL_FROM"),os.Getenv("RESEND_API_KEY"),strings.TrimRight(os.Getenv("APP_URL"),"/")
- if secret=="" || from=="" || apiKey=="" || appURL=="" { http.Error(w,"Email service unavailable",503); return }
+ if secret=="" || from=="" || apiKey=="" || appURL=="" || os.Getenv("API_PUBLIC_URL")=="" {
+  missing:=[]string{}
+  if secret=="" {missing=append(missing,"JWT_SECRET")}
+  if from=="" {missing=append(missing,"EMAIL_FROM")}
+  if apiKey=="" {missing=append(missing,"RESEND_API_KEY")}
+  if appURL=="" {missing=append(missing,"APP_URL")}
+  if os.Getenv("API_PUBLIC_URL")=="" {missing=append(missing,"API_PUBLIC_URL")}
+  log.Printf("email change: missing configuration keys: %s",strings.Join(missing,", "))
+  http.Error(w,"Email service unavailable",503); return
+ }
  db, err := database.ConnectContext(r.Context())
  if err!=nil { http.Error(w,"Database unavailable",503); return }
  defer db.Close(context.Background())
@@ -69,6 +78,7 @@ func RequestEmailChange(w http.ResponseWriter, r *http.Request) {
   log.Printf("email change: provider rejected request (HTTP %d): %s",resp.StatusCode,string(body))
   http.Error(w,"Email service unavailable",503);return
  }
+ log.Printf("email change: provider accepted verification request for team_id=%d (HTTP %d; delivery not confirmed)",teamID,resp.StatusCode)
  w.Header().Set("Content-Type","application/json")
  json.NewEncoder(w).Encode(map[string]string{"message":"Check your new email for a confirmation link."})
 }
