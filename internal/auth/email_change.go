@@ -76,7 +76,14 @@ func RequestEmailChange(w http.ResponseWriter, r *http.Request) {
 // ConfirmEmailChange verifies possession of the new inbox and changes only the
 // requesting account, provided the old email still matches the signed token.
 func ConfirmEmailChange(w http.ResponseWriter,r *http.Request) {
- if r.Method!=http.MethodGet { http.Error(w,"Method not allowed",405);return }
+ if r.Method==http.MethodGet {
+  w.Header().Set("Content-Type","text/html; charset=utf-8")
+  w.Header().Set("Cache-Control","no-store")
+  w.Header().Set("Referrer-Policy","no-referrer")
+  fmt.Fprint(w,`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Confirm email change</title></head><body><main><h1>Confirm email change</h1><p>Only continue if you requested this email change for your NFN team.</p><form method="post"><button type="submit">Confirm my new email</button></form></main></body></html>`)
+  return
+ }
+ if r.Method!=http.MethodPost { http.Error(w,"Method not allowed",405);return }
  secret:=os.Getenv("JWT_SECRET")
  if secret=="" { http.Error(w,"Verification unavailable",503);return }
  token,err:=jwt.Parse(r.URL.Query().Get("token"),func(t *jwt.Token)(interface{},error){
