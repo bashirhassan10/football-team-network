@@ -118,7 +118,14 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 
 	var teamID int
 	var email string
-	err = conn.QueryRow(r.Context(), `SELECT id, email FROM teams WHERE LOWER(email)=LOWER($1) ORDER BY CASE WHEN verification_status='VERIFIED' THEN 0 ELSE 1 END, created_at ASC, id ASC LIMIT 1`, request.Email).Scan(&teamID, &email)
+	var matchingAccounts int
+	err = conn.QueryRow(r.Context(), `SELECT COUNT(*) FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&matchingAccounts)
+	if err != nil || matchingAccounts != 1 {
+		if err != nil { log.Printf("password reset: account count query failed: %v", err) } else if matchingAccounts > 1 { log.Printf("password reset: ambiguous email address (%d accounts); manual ownership resolution required", matchingAccounts) }
+		generic()
+		return
+	}
+	err = conn.QueryRow(r.Context(), `SELECT id, email FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&teamID, &email)
 	if err != nil { log.Printf("password reset: account lookup did not produce a reset target: %v", err); generic(); return }
 	log.Printf("password reset: reset target found (team_id=%d)", teamID)
 
@@ -198,7 +205,7 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
-	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2`, hash, int(idFloat))
+	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3)`, hash, int(idFloat), claims["email"])
 	if err != nil || result.RowsAffected() != 1 { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message":"Password reset successfully. You can now sign in."})
