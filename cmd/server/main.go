@@ -213,6 +213,8 @@ func main() {
 
 	http.HandleFunc("/api/auth/forgot-password", auth.ForgotPassword)
 	http.HandleFunc("/api/auth/reset-password", auth.ResetPassword)
+	http.HandleFunc("/api/auth/request-email-change", auth.Middleware(auth.RequestEmailChange))
+	http.HandleFunc("/api/auth/confirm-email-change", auth.ConfirmEmailChange)
 
 	http.HandleFunc(
 		"/api/payments",
