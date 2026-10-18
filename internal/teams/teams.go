@@ -408,6 +408,14 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 			resubmit_deadline = NULL
 		WHERE id = $1
 		AND verification_status = 'PENDING_REVIEW'
+		AND EXISTS (
+			SELECT 1 FROM payments p
+			WHERE p.team_id = teams.id
+			  AND p.status = 'SUCCESS'
+			  AND p.amount = 5000
+			  AND p.currency = 'NGN'
+			  AND p.review_consumed_at IS NOT NULL
+		)
 		AND (
 			SELECT COUNT(*) = 3 AND BOOL_AND(latest.status = 'APPROVED')
 			FROM (
