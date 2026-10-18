@@ -221,6 +221,8 @@ func main() {
 		auth.Middleware(auth.RequireTeamOwnership(payments.CreatePayment)),
 	)
 
+	http.HandleFunc("/api/payments/status", auth.Middleware(payments.GetPaymentStatus))
+
 	http.HandleFunc(
 		"/api/payments/verify",
 		auth.Middleware(payments.VerifyPayment),
