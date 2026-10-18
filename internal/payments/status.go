@@ -3,6 +3,8 @@ package payments
 import (
  "context"
  "encoding/json"
+ "errors"
+ "github.com/jackc/pgx/v5"
  "net/http"
  "strconv"
 
@@ -29,7 +31,7 @@ func GetPaymentStatus(w http.ResponseWriter, r *http.Request) {
  created_at DESC,id DESC LIMIT 1`,teamID).Scan(&status,&reference,&consumed)
  if err!=nil {
   // No payment is a normal state. Unexpected database errors are not.
-  if err.Error()=="no rows in result set" { status="NOT_PAID";reference="";consumed=false
+  if errors.Is(err,pgx.ErrNoRows) { status="NOT_PAID";reference="";consumed=false
   } else { http.Error(w,"Failed to load payment status",http.StatusInternalServerError);return }
  }
  w.Header().Set("Content-Type","application/json")
