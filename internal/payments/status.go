@@ -28,8 +28,8 @@ func GetPaymentStatus(w http.ResponseWriter, r *http.Request) {
  var consumed bool
  err=conn.QueryRow(r.Context(),`SELECT status,payment_reference,review_consumed_at IS NOT NULL
  FROM payments WHERE team_id=$1 AND amount=5000 AND currency='NGN'
- AND status IN ('SUCCESS','PENDING')
- ORDER BY CASE WHEN status='SUCCESS' AND review_consumed_at IS NULL THEN 0 WHEN status='SUCCESS' THEN 1 ELSE 2 END,
+ AND status IN ('SUCCESS','PENDING','FAILED')
+ ORDER BY CASE WHEN status='SUCCESS' AND review_consumed_at IS NULL THEN 0 WHEN status='SUCCESS' THEN 1 WHEN status='PENDING' THEN 2 ELSE 3 END,
  created_at DESC,id DESC LIMIT 1`,teamID).Scan(&status,&reference,&consumed)
  if err!=nil {
   // No payment is a normal state. Unexpected database errors are not.
