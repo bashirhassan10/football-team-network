@@ -21,6 +21,8 @@ func GetPaymentStatus(w http.ResponseWriter, r *http.Request) {
  conn,err:=database.ConnectContext(r.Context())
  if err!=nil { http.Error(w,"Database connection failed",http.StatusInternalServerError);return }
  defer conn.Close(context.Background())
+ var teamVerificationStatus string
+ if err=conn.QueryRow(r.Context(),`SELECT verification_status FROM teams WHERE id=$1`,teamID).Scan(&teamVerificationStatus);err!=nil { http.Error(w,"Failed to load team verification status",http.StatusInternalServerError);return }
  var status string
  var reference string
  var consumed bool
@@ -35,5 +37,5 @@ func GetPaymentStatus(w http.ResponseWriter, r *http.Request) {
   } else { http.Error(w,"Failed to load payment status",http.StatusInternalServerError);return }
  }
  w.Header().Set("Content-Type","application/json")
- json.NewEncoder(w).Encode(map[string]interface{}{"status":status,"reference":reference,"review_consumed":consumed,"amount":5000,"currency":"NGN"})
+ json.NewEncoder(w).Encode(map[string]interface{}{"status":status,"team_verification_status":teamVerificationStatus,"reference":reference,"review_consumed":consumed,"amount":5000,"currency":"NGN"})
 }
