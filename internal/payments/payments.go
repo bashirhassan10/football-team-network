@@ -240,8 +240,29 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var paystackResponse PaystackVerifyResponse
-	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status || paystackResponse.Data.Status != "success" || paystackResponse.Data.Reference != request.Reference || paystackResponse.Data.Amount != 500000 || paystackResponse.Data.Currency != "NGN" {
-		http.Error(w, "Payment is not successful", http.StatusBadRequest)
+	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status || paystackResponse.Data.Reference != request.Reference {
+		http.Error(w, "Payment verification response is invalid", http.StatusBadGateway)
+		return
+	}
+	// Only mark a transaction FAILED when Paystack explicitly confirms a terminal
+	// failure for the matching reference. Network errors and pending transactions
+	// must never be treated as final failures.
+	switch paystackResponse.Data.Status {
+	case "failed", "abandoned", "reversed":
+		_, err = conn.Exec(r.Context(), `UPDATE payments SET status = 'FAILED' WHERE payment_reference = $1 AND team_id = $2 AND status = 'PENDING'`, request.Reference, teamID)
+		if err != nil {
+			http.Error(w, "Failed to update payment status", http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, "Payment failed. You may start a new test payment.", http.StatusBadRequest)
+		return
+	case "success":
+		if paystackResponse.Data.Amount != 500000 || paystackResponse.Data.Currency != "NGN" {
+			http.Error(w, "Payment amount or currency mismatch", http.StatusBadRequest)
+			return
+		}
+	default:
+		http.Error(w, "Payment is not successful yet", http.StatusBadRequest)
 		return
 	}
 
