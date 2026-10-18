@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -127,6 +128,19 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Do not log Paystack response bodies: they may contain customer details.
+		category := "upstream_error"
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			category = "authorization_rejected"
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			category = "request_rejected"
+		case http.StatusTooManyRequests:
+			category = "rate_limited"
+		default:
+			if resp.StatusCode >= 500 { category = "paystack_unavailable" }
+		}
+		log.Printf("paystack initialize rejected: upstream_status=%d category=%s", resp.StatusCode, category)
 		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
 		return
 	}
