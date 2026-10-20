@@ -28,6 +28,7 @@ type MatchRequest struct {
 	SenderScore    *int       `json:"sender_score,omitempty"`
 	ReceiverScore  *int       `json:"receiver_score,omitempty"`
 	ResultPending  bool       `json:"result_pending"`
+	CompletedForTeam bool `json:"completed_for_team"`
 }
 
 func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
@@ -699,7 +700,8 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		`SELECT m.id, m.sender_team_id, m.receiver_team_id, m.match_date,
 		        m.location, m.message, m.status, m.created_at, m.updated_at,
 		        res.sender_score, res.receiver_score,
-		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1)
+		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1),
+		        EXISTS (SELECT 1 FROM match_team_completions c WHERE c.match_request_id=m.id AND c.team_id=$1)
 		 FROM match_requests m
 		 LEFT JOIN match_results res ON res.match_request_id=m.id
 		 WHERE m.sender_team_id = $1 OR m.receiver_team_id = $1
@@ -731,6 +733,7 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 			&match.SenderScore,
 			&match.ReceiverScore,
 			&match.ResultPending,
+			&match.CompletedForTeam,
 		)
 
 		if err != nil {
