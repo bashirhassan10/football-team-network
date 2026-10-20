@@ -252,6 +252,14 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Mark messages actually returned as read, without swallowing messages arriving afterward.
+	if len(messages)>0 {
+		lastSeen:=messages[len(messages)-1].CreatedAt
+		_,err=conn.Exec(r.Context(),`INSERT INTO match_chat_reads(match_request_id,team_id,last_read_at)
+		VALUES($1,$2,$3) ON CONFLICT(match_request_id,team_id)
+		DO UPDATE SET last_read_at=GREATEST(match_chat_reads.last_read_at,EXCLUDED.last_read_at)`,matchID,teamID,lastSeen)
+		if err!=nil {http.Error(w,"Failed to mark messages read",http.StatusInternalServerError);return}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(messages)
 }
