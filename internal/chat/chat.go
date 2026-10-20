@@ -78,7 +78,7 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 			SELECT 1
 			FROM match_requests
 			WHERE id = $1
-			AND status = 'ACCEPTED'
+			AND status IN ('ACCEPTED', 'COMPLETED')
 			AND (
 				sender_team_id = $2
 				OR receiver_team_id = $2
