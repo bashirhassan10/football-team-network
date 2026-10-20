@@ -29,6 +29,7 @@ type MatchRequest struct {
 	ReceiverScore  *int       `json:"receiver_score,omitempty"`
 	ResultPending  bool       `json:"result_pending"`
 	CompletedForTeam bool `json:"completed_for_team"`
+	UnreadMessages int `json:"unread_messages"`
 }
 
 func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
@@ -701,7 +702,8 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		        m.location, m.message, m.status, m.created_at, m.updated_at,
 		        res.sender_score, res.receiver_score,
 		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1),
-		        EXISTS (SELECT 1 FROM match_team_completions c WHERE c.match_request_id=m.id AND c.team_id=$1)
+		        EXISTS (SELECT 1 FROM match_team_completions c WHERE c.match_request_id=m.id AND c.team_id=$1),
+		        (SELECT COUNT(*)::integer FROM match_messages msg WHERE msg.match_request_id=m.id AND msg.sender_team_id<>$1 AND msg.created_at > COALESCE((SELECT rd.last_read_at FROM match_chat_reads rd WHERE rd.match_request_id=m.id AND rd.team_id=$1), '-infinity'::timestamptz))
 		 FROM match_requests m
 		 LEFT JOIN match_results res ON res.match_request_id=m.id
 		 WHERE m.sender_team_id = $1 OR m.receiver_team_id = $1
@@ -734,6 +736,7 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 			&match.ReceiverScore,
 			&match.ResultPending,
 			&match.CompletedForTeam,
+			&match.UnreadMessages,
 		)
 
 		if err != nil {
