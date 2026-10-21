@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,6 +21,8 @@ type MatchRequest struct {
 	ReceiverTeamID int        `json:"receiver_team_id"`
 	MatchDate      time.Time  `json:"match_date"`
 	Location       string     `json:"location"`
+	VenueLatitude *float64 `json:"venue_latitude"`
+	VenueLongitude *float64 `json:"venue_longitude"`
 	Message        string     `json:"message"`
 	Status         string     `json:"status"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -56,6 +59,8 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		ReceiverTeamID int    `json:"receiver_team_id"`
 		MatchDate      string `json:"match_date"`
 		Location       string `json:"location"`
+		VenueLatitude *float64 `json:"venue_latitude"`
+		VenueLongitude *float64 `json:"venue_longitude"`
 		Message        string `json:"message"`
 	}
 
@@ -155,6 +160,11 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validVenueCoordinates(request.VenueLatitude, request.VenueLongitude) {
+		http.Error(w, "Invalid venue GPS coordinates: provide both latitude and longitude or neither", http.StatusBadRequest)
+		return
+	}
+
 	// Connect to database
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
@@ -175,14 +185,18 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 			receiver_team_id,
 			match_date,
 			location,
+			venue_latitude,
+			venue_longitude,
 			message,
 			status
 		)
-		VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')`,
 		senderTeamID,
 		request.ReceiverTeamID,
 		matchDate,
 		request.Location,
+		request.VenueLatitude,
+		request.VenueLongitude,
 		request.Message,
 	)
 
@@ -699,7 +713,7 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 	rows, err := conn.Query(
 		r.Context(),
 		`SELECT m.id, m.sender_team_id, m.receiver_team_id, m.match_date,
-		        m.location, m.message, m.status, m.created_at, m.updated_at,
+		        m.location, m.venue_latitude, m.venue_longitude, m.message, m.status, m.created_at, m.updated_at,
 		        res.sender_score, res.receiver_score,
 		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1),
 		        EXISTS (SELECT 1 FROM match_team_completions c WHERE c.match_request_id=m.id AND c.team_id=$1),
@@ -728,6 +742,8 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 			&match.ReceiverTeamID,
 			&match.MatchDate,
 			&match.Location,
+			&match.VenueLatitude,
+			&match.VenueLongitude,
 			&match.Message,
 			&match.Status,
 			&match.CreatedAt,
@@ -760,4 +776,9 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(matchRequests)
+}
+
+func validVenueCoordinates(lat, lon *float64) bool {
+	if lat == nil || lon == nil { return lat == nil && lon == nil }
+	return !math.IsNaN(*lat) && !math.IsNaN(*lon) && !math.IsInf(*lat, 0) && !math.IsInf(*lon, 0) && *lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180
 }
