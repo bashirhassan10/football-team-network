@@ -79,10 +79,10 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 		WHERE id=$1 AND (sender_team_id=$2 OR receiver_team_id=$2)
 		FOR UPDATE`, request.MatchRequestID, teamID).Scan(&status)
 	if err != nil { http.Error(w, "Chat is unavailable for this match", http.StatusForbidden); return }
-	if status != "ACCEPTED" && status != "COMPLETED" {
+	if !chatMatchEligible(status) {
 		http.Error(w, "Chat is only available for accepted or completed matches", http.StatusForbidden); return
 	}
-	if status == "COMPLETED" {
+	if !chatWritable(status) {
 		http.Error(w, "Chat is read-only after final score confirmation", http.StatusForbidden); return
 	}
 	var message Message
@@ -240,4 +240,15 @@ func HandleMessages(w http.ResponseWriter, r *http.Request) {
 			http.StatusMethodNotAllowed,
 		)
 	}
+}
+
+// chatMatchEligible restricts chat to matches that have been accepted.
+func chatMatchEligible(status string) bool {
+	return status == "ACCEPTED" || status == "COMPLETED"
+}
+
+// chatWritable closes sending once result confirmation marks the match COMPLETED.
+// Per-team completion leaves the match ACCEPTED and chat writable.
+func chatWritable(status string) bool {
+	return status == "ACCEPTED"
 }
