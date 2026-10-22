@@ -45,6 +45,7 @@ func UploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := storage.Put(r.Context(), document); err != nil {
+		log.Printf("verification document storage failure: type=%s size=%d storage=%T error=%v", document.DocumentType, document.SizeBytes, storage, err)
 		http.Error(w, "Failed to store document", http.StatusInternalServerError)
 		return
 	}
