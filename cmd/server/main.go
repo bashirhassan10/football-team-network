@@ -127,6 +127,8 @@ func main() {
 		admin.Auth(teams.ListPendingReviewTeams),
 	)
 
+	http.HandleFunc("/api/admin/teams/registration-classification", admin.Auth(teams.ClassifyRegistration))
+
 	http.HandleFunc(
 		"/api/teams/approve",
 		admin.Auth(teams.ApproveTeam),
