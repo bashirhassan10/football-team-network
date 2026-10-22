@@ -33,6 +33,7 @@ type Team struct {
 
 // TeamDirectory contains only information safe for the team directory.
 type TeamDirectory struct {
+	OfficiallyRegistered bool `json:"officially_registered"`
 	ID                 int    `json:"id"`
 	TeamName           string `json:"team_name"`
 	Category           string `json:"category"`
@@ -55,6 +56,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			category,
 			pitch_address,
 			verification_status,
+			registration_classification = 'OFFICIALLY_REGISTERED',
 			state_id,
 			lga_id
 		FROM teams
@@ -144,6 +146,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.Category,
 			&team.PitchAddress,
 			&team.VerificationStatus,
+			&team.OfficiallyRegistered,
 			&team.StateID,
 			&team.LGAID,
 		)
