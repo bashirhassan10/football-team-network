@@ -119,6 +119,8 @@ func main() {
 	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
 	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
 	http.HandleFunc("/api/team/settings", auth.Middleware(teams.AccountSettings))
+	http.HandleFunc("/api/team/logo", auth.Middleware(teams.TeamLogo))
+	http.HandleFunc("/api/teams/logo", teams.PublicTeamLogo)
 
 	http.HandleFunc(
 		"/api/admin/teams/pending-review",
