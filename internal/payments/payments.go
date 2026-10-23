@@ -106,6 +106,26 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enforce the document gate on the backend, not only in the frontend.
+	// The most recently uploaded document of each required type must be approved.
+	var approvedRequiredDocuments bool
+	err = conn.QueryRow(r.Context(), `WITH latest AS (
+		SELECT DISTINCT ON (document_type) document_type, status
+		FROM verification_documents
+		WHERE team_id = $1
+		  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+		ORDER BY document_type, uploaded_at DESC, id DESC
+	)
+	SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED') FROM latest`, request.TeamID).Scan(&approvedRequiredDocuments)
+	if err != nil {
+		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
+		return
+	}
+	if !approvedRequiredDocuments {
+		http.Error(w, "All three verification documents must be approved before payment", http.StatusBadRequest)
+		return
+	}
+
 	paystackRequest := map[string]interface{}{"email": email, "amount": 500000}
 	requestBody, err := json.Marshal(paystackRequest)
 	if err != nil {
