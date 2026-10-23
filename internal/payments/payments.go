@@ -277,7 +277,7 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Payment failed. You may start a new test payment.", http.StatusBadRequest)
 		return
 	case "success":
-		if paystackResponse.Data.Amount != 500000 || paystackResponse.Data.Currency != "NGN" {
+		if !validPaystackSuccess(paystackResponse, request.Reference) {
 			http.Error(w, "Payment amount or currency mismatch", http.StatusBadRequest)
 			return
 		}
@@ -354,4 +354,14 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// validPaystackSuccess checks Paystack's returned transaction identity and value.
+// This pure function can be tested with isolated synthetic fixtures: no keys,
+// database changes, HTTP calls, or payment status mutations are involved.
+func validPaystackSuccess(response PaystackVerifyResponse, expectedReference string) bool {
+ return response.Status && expectedReference != "" &&
+  response.Data.Status == "success" &&
+  response.Data.Reference == expectedReference &&
+  response.Data.Amount == 500000 && response.Data.Currency == "NGN"
 }
