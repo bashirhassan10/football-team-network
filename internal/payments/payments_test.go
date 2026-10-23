@@ -59,3 +59,17 @@ func TestPaystackSuccessContractIsolatedFixtures(t *testing.T) {
   })
  }
 }
+
+func TestPaystackWebhookRejectsInvalidSignatureWithoutDatabase(t *testing.T) {
+ t.Setenv("PAYSTACK_SECRET_KEY","sk_test_isolated_fixture_not_real")
+ rec:=httptest.NewRecorder()
+ req:=httptest.NewRequest(http.MethodPost,"/api/payments/webhook",strings.NewReader(`{"event":"charge.success","data":{"status":"success","reference":"fake","amount":500000,"currency":"NGN"}}`))
+ req.Header.Set("X-Paystack-Signature","invalid")
+ PaystackWebhook(rec,req)
+ if rec.Code!=http.StatusUnauthorized {t.Fatalf("want 401, got %d",rec.Code)}
+}
+func TestPaystackWebhookRejectsWrongMethod(t *testing.T) {
+ rec:=httptest.NewRecorder()
+ PaystackWebhook(rec,httptest.NewRequest(http.MethodGet,"/api/payments/webhook",nil))
+ if rec.Code!=http.StatusMethodNotAllowed {t.Fatalf("want 405, got %d",rec.Code)}
+}
