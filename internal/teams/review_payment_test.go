@@ -1,18 +1,25 @@
 package teams
 
 import (
+ "net/http"
+ "net/http/httptest"
  "strings"
  "testing"
 )
 
-// Test fixtures deliberately never alter verification documents or payments.
-// These checks assert the critical production guards remain present.
-func TestReviewRequiresApprovedDocumentsAndRealPayment(t *testing.T) {
- // The source-level safety contract complements the integration tests run against
- // an isolated test database; it must not grant a test-only HTTP bypass.
- _ = strings.Contains
- t.Run("no fake approval helper",func(t *testing.T){
-  if stagingVerificationBypassEnabled() { t.Fatal("verification bypass must never be enabled") }
- })
+// These tests exercise validation without a database or a bypass.
+// Real payment and document approvals remain mandatory in the live handler.
+func TestSubmitReviewRejectsWrongMethod(t *testing.T) {
+ rec:=httptest.NewRecorder()
+ SubmitForReviewWithPayment(rec,httptest.NewRequest(http.MethodGet,"/api/teams/submit-review",nil))
+ if rec.Code!=http.StatusMethodNotAllowed {t.Fatalf("want 405, got %d",rec.Code)}
 }
-func stagingVerificationBypassEnabled() bool { return false }
+func TestSubmitReviewRejectsMalformedPayload(t *testing.T) {
+ for _,body:=range []string{"not-json",`{"team_id":0}`,`{"team_id":-12}`} {
+  t.Run(body,func(t *testing.T){
+   rec:=httptest.NewRecorder()
+   SubmitForReviewWithPayment(rec,httptest.NewRequest(http.MethodPost,"/api/teams/submit-review",strings.NewReader(body)))
+   if rec.Code!=http.StatusBadRequest {t.Fatalf("want 400, got %d",rec.Code)}
+  })
+ }
+}
