@@ -84,7 +84,7 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
 		return
 	}
-	if !eligibleForNewReview(approvedRequiredDocuments, true) {
+	if !approvedRequiredDocuments {
 		http.Error(w, "REGISTRATION, TEAM_ID and OWNER_ID documents must all be approved before review submission", http.StatusBadRequest)
 		return
 	}
@@ -188,11 +188,4 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Team submitted for review successfully",
 	})
-}
-
-// eligibleForNewReview is a pure guard for isolated contract tests.
-// The live handler also verifies the successful payment exists and is unused
-// inside the database transaction before changing verification status.
-func eligibleForNewReview(documentsApproved, hasSuccessfulUnusedPayment bool) bool {
- return documentsApproved && hasSuccessfulUnusedPayment
 }
