@@ -39,6 +39,8 @@ type TeamDirectory struct {
 	ID                 int    `json:"id"`
 	TeamName           string `json:"team_name"`
 	Category           string `json:"category"`
+	FootballDivision string `json:"football_division"`
+	AgeCategory string `json:"age_category"`
 	PitchAddress       string `json:"pitch_address"`
 	VerificationStatus string `json:"verification_status"`
 	StateID            int    `json:"state_id"`
@@ -50,12 +52,16 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	stateID := r.URL.Query().Get("state_id")
 	lgaID := r.URL.Query().Get("lga_id")
 	category := r.URL.Query().Get("category")
+	division := r.URL.Query().Get("football_division")
+	age := r.URL.Query().Get("age_category")
 
 	query := `
 		SELECT
 			id,
 			team_name,
 			category,
+			COALESCE(football_division, ''),
+			COALESCE(age_category, ''),
 			pitch_address,
 			verification_status,
 			registration_classification = 'OFFICIALLY_REGISTERED',
@@ -95,7 +101,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if category != "" {
-		if category != "Academy" && category != "Normal Team" {
+		if category != "Football Club" && category != "Football Academy" {
 			http.Error(
 				w,
 				"Category must be Football Academy or Football Club",
@@ -109,6 +115,8 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 		argNumber++
 	}
 
+	if division != "" { if division != "MENS" && division != "WOMENS" { http.Error(w,"Invalid division",400);return };query += " AND football_division = $" + strconv.Itoa(argNumber);args=append(args,division);argNumber++ }
+	if age != "" { if age != "U13" && age != "U15" && age != "U17" && age != "U20" && age != "SENIOR" {http.Error(w,"Invalid age category",400);return};query += " AND age_category = $" + strconv.Itoa(argNumber);args=append(args,age);argNumber++ }
 	query += " ORDER BY team_name"
 
 	conn, err := database.ConnectContext(r.Context())
@@ -146,6 +154,8 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.ID,
 			&team.TeamName,
 			&team.Category,
+			&team.FootballDivision,
+			&team.AgeCategory,
 			&team.PitchAddress,
 			&team.VerificationStatus,
 			&team.OfficiallyRegistered,
