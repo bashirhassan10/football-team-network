@@ -4,6 +4,7 @@ import (
  "context"
  "encoding/json"
  "net/http"
+ "time"
  "football-team-network/internal/database"
 )
 
@@ -11,7 +12,7 @@ type Fixture struct {
  ID int `json:"id"`
  SenderTeamID int `json:"sender_team_id"`
  ReceiverTeamID int `json:"receiver_team_id"`
- MatchDate string `json:"match_date"`
+ MatchDate time.Time `json:"match_date"`
  Location string `json:"location"`
  Status string `json:"status"`
 }
