@@ -201,6 +201,8 @@ func main() {
 		auth.Middleware(matches.CompleteMatchForTeam),
 	)
 
+	http.HandleFunc("/api/matches/fixtures", auth.Middleware(matches.AcceptedFixtures))
+
 	http.HandleFunc(
 		"/api/matches/team",
 		auth.Middleware(matches.GetTeamMatches),
