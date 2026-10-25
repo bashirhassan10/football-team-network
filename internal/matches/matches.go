@@ -327,7 +327,20 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		    updated_at = NOW()
 		WHERE id = $1
 		AND receiver_team_id = $2
-		AND status = 'PENDING'`,
+		AND status = 'PENDING'
+		AND EXISTS (
+			SELECT 1 FROM teams sender
+			JOIN teams receiver ON receiver.id = match_requests.receiver_team_id
+			WHERE sender.id = match_requests.sender_team_id
+			AND sender.football_division IS NOT NULL
+			AND sender.age_category IS NOT NULL
+			AND sender.football_division = receiver.football_division
+			AND sender.age_category = receiver.age_category
+			AND sender.verification_status = 'VERIFIED'
+			AND receiver.verification_status = 'VERIFIED'
+			AND sender.expiry_date > NOW()
+			AND receiver.expiry_date > NOW()
+		)`,
 		request.MatchRequestID,
 		receiverTeamID,
 	)
