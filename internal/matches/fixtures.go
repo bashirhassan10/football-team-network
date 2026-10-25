@@ -23,7 +23,7 @@ func AcceptedFixtures(w http.ResponseWriter,r *http.Request) {
  db,err:=database.ConnectContext(r.Context())
  if err!=nil {http.Error(w,"Database unavailable",http.StatusInternalServerError);return}
  defer db.Close(context.Background())
- rows,err:=db.Query(r.Context(),`SELECT id,sender_team_id,receiver_team_id,match_date,COALESCE(location,''),status FROM matches WHERE status='ACCEPTED' ORDER BY match_date ASC LIMIT 500`)
+ rows,err:=db.Query(r.Context(),`SELECT id,sender_team_id,receiver_team_id,match_date,COALESCE(location,''),status FROM match_requests WHERE status='ACCEPTED' ORDER BY match_date ASC LIMIT 500`)
  if err!=nil {http.Error(w,"Unable to load fixtures",http.StatusInternalServerError);return}
  defer rows.Close()
  fixtures:=[]Fixture{}
