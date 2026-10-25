@@ -177,6 +177,26 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
+	// Enforce same explicitly selected division and age band on the server.
+	// Legacy teams without classification cannot request new matches until classified.
+	var compatible bool
+	err = conn.QueryRow(r.Context(), `SELECT EXISTS (
+		SELECT 1 FROM teams sender JOIN teams receiver ON receiver.id = $2
+		WHERE sender.id = $1
+		AND sender.football_division IS NOT NULL
+		AND sender.age_category IS NOT NULL
+		AND sender.football_division = receiver.football_division
+		AND sender.age_category = receiver.age_category
+	)`, senderTeamID, request.ReceiverTeamID).Scan(&compatible)
+	if err != nil {
+		http.Error(w, "Failed to check football categories", http.StatusInternalServerError)
+		return
+	}
+	if !compatible {
+		http.Error(w, "Both teams must have the same football division and age category", http.StatusForbidden)
+		return
+	}
+
 	// Save match request
 	_, err = conn.Exec(
 		r.Context(),
