@@ -16,6 +16,8 @@ type Team struct {
 	ID                 int        `json:"id"`
 	TeamName           string     `json:"team_name"`
 	Category           string     `json:"category"`
+	FootballDivision string `json:"football_division"`
+	AgeCategory string `json:"age_category"`
 	ContactName        string     `json:"contact_name"`
 	Phone              string     `json:"phone"`
 	Email              string     `json:"email"`
@@ -96,7 +98,7 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 		if category != "Academy" && category != "Normal Team" {
 			http.Error(
 				w,
-				"Category must be Academy or Normal Team",
+				"Category must be Football Academy or Football Club",
 				http.StatusBadRequest,
 			)
 			return
@@ -190,21 +192,25 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	team.Phone = strings.TrimSpace(team.Phone)
 	team.Email = strings.TrimSpace(team.Email)
 	team.PitchAddress = strings.TrimSpace(team.PitchAddress)
+	team.FootballDivision = strings.ToUpper(strings.TrimSpace(team.FootballDivision))
+	team.AgeCategory = strings.ToUpper(strings.TrimSpace(team.AgeCategory))
 
 	if team.TeamName == "" {
 		http.Error(w, "Team name is required", http.StatusBadRequest)
 		return
 	}
 
-	if team.Category != "Academy" && team.Category != "Normal Team" {
+	if team.Category != "Football Academy" && team.Category != "Football Club" {
 		http.Error(
 			w,
-			"Category must be Academy or Normal Team",
+			"Category must be Football Academy or Football Club",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
+	if team.FootballDivision != "MENS" && team.FootballDivision != "WOMENS" { http.Error(w, "Invalid football division", http.StatusBadRequest); return }
+	if team.AgeCategory != "U13" && team.AgeCategory != "U15" && team.AgeCategory != "U17" && team.AgeCategory != "U20" && team.AgeCategory != "SENIOR" { http.Error(w, "Invalid age category", http.StatusBadRequest); return }
 	if team.ContactName == "" {
 		http.Error(w, "Contact name is required", http.StatusBadRequest)
 		return
@@ -318,6 +324,8 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO teams (
 			team_name,
 			category,
+			football_division,
+			age_category,
 			contact_name,
 			phone,
 			email,
@@ -326,9 +334,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 			state_id,
 			lga_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		team.TeamName,
 		team.Category,
+		team.FootballDivision,
+		team.AgeCategory,
 		team.ContactName,
 		team.Phone,
 		team.Email,
