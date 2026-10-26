@@ -33,3 +33,22 @@ jobs:
         run: go test ./... -count=1
       - name: Build backend
         run: go build -o /tmp/nfn-staging-server ./cmd/server
+      - name: Test staging match endpoint rejects unauthenticated creation
+        env:
+          STAGING_API: https://football-team-network-staging.onrender.com
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          payload = json.dumps({"receiver_team_id":2,"match_date":"2026-11-10T16:00:00Z","location":"Kano Test Pitch"}).encode()
+          req = urllib.request.Request(os.environ["STAGING_API"] + "/api/matches",
+                                       data=payload, method="POST",
+                                       headers={"Content-Type":"application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=90) as response:
+                  status = response.status
+          except urllib.error.HTTPError as exc:
+              status = exc.code
+          print(f"Staging unauthenticated POST /api/matches -> HTTP {status}")
+          assert status == 401, f"Expected HTTP 401, received {status}"
+          print("PASS: unauthenticated match creation rejected")
+          PY
