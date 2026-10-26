@@ -1,0 +1,58 @@
+name: Staging Registration Login Integration
+on:
+  push:
+    branches:
+      - test/staging-registration-login-regression
+  workflow_dispatch:
+jobs:
+  registration-login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Register isolated staging team and verify login
+        env:
+          STAGING_API: https://football-team-network-staging.onrender.com
+        run: |
+          python3 - <<'PY'
+          import json, os, secrets, urllib.request, urllib.error, uuid
+          base = os.environ["STAGING_API"].rstrip("/")
+          def request(method, path, data=None):
+              payload = None if data is None else json.dumps(data).encode()
+              req = urllib.request.Request(base+path, data=payload, method=method,
+                                           headers={"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=100) as resp:
+                      return resp.status, json.loads(resp.read().decode())
+              except urllib.error.HTTPError as exc:
+                  return exc.code, exc.read().decode()[:300]
+          status, states = request("GET", "/api/locations/states")
+          assert status == 200 and isinstance(states, list) and states, "states lookup failed"
+          state_id = states[0]["id"]
+          status, lgas = request("GET", f"/api/locations/lgas/{state_id}")
+          assert status == 200 and isinstance(lgas, list) and lgas, "LGAs lookup failed"
+          suffix = uuid.uuid4().hex[:12]
+          email = f"nfn-integration-{suffix}@example.invalid"
+          password = secrets.token_urlsafe(24)
+          team = {
+            "team_name": f"NFN Staging Integration {suffix}",
+            "category": "Football Academy",
+            "football_division": "MENS",
+            "age_category": "U17",
+            "contact_name": "Staging Integration Test",
+            "phone": "+2348000000000",
+            "email": email,
+            "password": password,
+            "pitch_address": "Automated Staging Test Pitch",
+            "state_id": state_id,
+            "lga_id": lgas[0]["id"]
+          }
+          status, body = request("POST", "/api/teams", team)
+          assert status == 201, f"registration failed: HTTP {status} {body}"
+          status, body = request("POST", "/api/auth/login", {"email":email,"password":password})
+          assert status == 200 and isinstance(body, dict) and body.get("token") and body.get("team_id"), f"login failed: HTTP {status}"
+          print("PASS: staging registration -> login")
+          status, _ = request("POST", "/api/auth/login", {"email":email,"password":password+"incorrect"})
+          assert status == 401, f"wrong-password rejection failed: HTTP {status}"
+          print("PASS: wrong password rejected")
+          print("Note: one unverified disposable team remains in Staging database; no production access.")
+          PY
