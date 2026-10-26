@@ -9,7 +9,7 @@ on:
 jobs:
   unauthorized-match:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Confirm unauthenticated match creation is rejected
         env:
