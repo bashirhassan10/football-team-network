@@ -19,7 +19,7 @@ type Message struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-// SendMessage allows a team to send a message in an accepted match.
+// SendMessage allows participants to chat until the final score is confirmed.
 func SendMessage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -70,68 +70,29 @@ func SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
-	var allowed bool
-
-	err = conn.QueryRow(
-		r.Context(),
-		`SELECT EXISTS(
-			SELECT 1
-			FROM match_requests
-			WHERE id = $1
-			AND status = 'ACCEPTED'
-			AND (
-				sender_team_id = $2
-				OR receiver_team_id = $2
-			)
-		)`,
-		request.MatchRequestID,
-		teamID,
-	).Scan(&allowed)
-
-	if err != nil {
-		http.Error(w, "Failed to check match", http.StatusInternalServerError)
-		return
+	// Serialize sends with result confirmation and enforce authorization server-side.
+	tx, err := conn.Begin(r.Context())
+	if err != nil { http.Error(w, "Unable to begin chat transaction", http.StatusInternalServerError); return }
+	defer tx.Rollback(r.Context())
+	var status string
+	err = tx.QueryRow(r.Context(), `SELECT status FROM match_requests
+		WHERE id=$1 AND (sender_team_id=$2 OR receiver_team_id=$2)
+		FOR UPDATE`, request.MatchRequestID, teamID).Scan(&status)
+	if err != nil { http.Error(w, "Chat is unavailable for this match", http.StatusForbidden); return }
+	if !chatMatchEligible(status) {
+		http.Error(w, "Chat is only available for accepted or completed matches", http.StatusForbidden); return
 	}
-
-	if !allowed {
-		http.Error(
-			w,
-			"Chat is only available to teams in an accepted match",
-			http.StatusForbidden,
-		)
-		return
+	if !chatWritable(status) {
+		http.Error(w, "Chat is read-only after final score confirmation", http.StatusForbidden); return
 	}
-
 	var message Message
-
-	err = conn.QueryRow(
-		r.Context(),
-		`INSERT INTO match_messages (
-			match_request_id,
-			sender_team_id,
-			message
-		)
-		VALUES ($1, $2, $3)
-		RETURNING
-			id,
-			match_request_id,
-			sender_team_id,
-			message,
-			created_at`,
-		request.MatchRequestID,
-		teamID,
-		request.Message,
-	).Scan(
-		&message.ID,
-		&message.MatchRequestID,
-		&message.SenderTeamID,
-		&message.Message,
-		&message.CreatedAt,
-	)
-
-	if err != nil {
-		http.Error(w, "Failed to send message", http.StatusInternalServerError)
-		return
+	err = tx.QueryRow(r.Context(), `INSERT INTO match_messages (match_request_id,sender_team_id,message)
+		VALUES ($1,$2,$3) RETURNING id,match_request_id,sender_team_id,message,created_at`,
+		request.MatchRequestID, teamID, request.Message).Scan(
+		&message.ID,&message.MatchRequestID,&message.SenderTeamID,&message.Message,&message.CreatedAt)
+	if err != nil { http.Error(w, "Failed to send message", http.StatusInternalServerError); return }
+	if err = tx.Commit(r.Context()); err != nil {
+		http.Error(w, "Failed to send message", http.StatusInternalServerError); return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -252,6 +213,14 @@ func GetMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Mark messages actually returned as read, without swallowing messages arriving afterward.
+	if len(messages)>0 {
+		lastSeen:=messages[len(messages)-1].CreatedAt
+		_,err=conn.Exec(r.Context(),`INSERT INTO match_chat_reads(match_request_id,team_id,last_read_at)
+		VALUES($1,$2,$3) ON CONFLICT(match_request_id,team_id)
+		DO UPDATE SET last_read_at=GREATEST(match_chat_reads.last_read_at,EXCLUDED.last_read_at)`,matchID,teamID,lastSeen)
+		if err!=nil {http.Error(w,"Failed to mark messages read",http.StatusInternalServerError);return}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(messages)
 }
@@ -271,4 +240,15 @@ func HandleMessages(w http.ResponseWriter, r *http.Request) {
 			http.StatusMethodNotAllowed,
 		)
 	}
+}
+
+// chatMatchEligible restricts chat to matches that have been accepted.
+func chatMatchEligible(status string) bool {
+	return status == "ACCEPTED" || status == "COMPLETED"
+}
+
+// chatWritable closes sending once result confirmation marks the match COMPLETED.
+// Per-team completion leaves the match ACCEPTED and chat writable.
+func chatWritable(status string) bool {
+	return status == "ACCEPTED"
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,11 +21,18 @@ type MatchRequest struct {
 	ReceiverTeamID int        `json:"receiver_team_id"`
 	MatchDate      time.Time  `json:"match_date"`
 	Location       string     `json:"location"`
+	VenueLatitude *float64 `json:"venue_latitude"`
+	VenueLongitude *float64 `json:"venue_longitude"`
 	Message        string     `json:"message"`
 	Status         string     `json:"status"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      *time.Time `json:"updated_at"`
 	ViewerRole     string     `json:"viewer_role,omitempty"`
+	SenderScore    *int       `json:"sender_score,omitempty"`
+	ReceiverScore  *int       `json:"receiver_score,omitempty"`
+	ResultPending  bool       `json:"result_pending"`
+	CompletedForTeam bool `json:"completed_for_team"`
+	UnreadMessages int `json:"unread_messages"`
 }
 
 func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +59,8 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		ReceiverTeamID int    `json:"receiver_team_id"`
 		MatchDate      string `json:"match_date"`
 		Location       string `json:"location"`
+		VenueLatitude *float64 `json:"venue_latitude"`
+		VenueLongitude *float64 `json:"venue_longitude"`
 		Message        string `json:"message"`
 	}
 
@@ -150,6 +160,11 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validVenueCoordinates(request.VenueLatitude, request.VenueLongitude) {
+		http.Error(w, "Invalid venue GPS coordinates: provide both latitude and longitude or neither", http.StatusBadRequest)
+		return
+	}
+
 	// Connect to database
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
@@ -162,6 +177,26 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(context.Background())
 
+	// Enforce same explicitly selected division and age band on the server.
+	// Legacy teams without classification cannot request new matches until classified.
+	var compatible bool
+	err = conn.QueryRow(r.Context(), `SELECT EXISTS (
+		SELECT 1 FROM teams sender JOIN teams receiver ON receiver.id = $2
+		WHERE sender.id = $1
+		AND sender.football_division IS NOT NULL
+		AND sender.age_category IS NOT NULL
+		AND sender.football_division = receiver.football_division
+		AND sender.age_category = receiver.age_category
+	)`, senderTeamID, request.ReceiverTeamID).Scan(&compatible)
+	if err != nil {
+		http.Error(w, "Failed to check football categories", http.StatusInternalServerError)
+		return
+	}
+	if !compatible {
+		http.Error(w, "Both teams must have the same football division and age category", http.StatusForbidden)
+		return
+	}
+
 	// Save match request
 	_, err = conn.Exec(
 		r.Context(),
@@ -170,14 +205,18 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 			receiver_team_id,
 			match_date,
 			location,
+			venue_latitude,
+			venue_longitude,
 			message,
 			status
 		)
-		VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')`,
 		senderTeamID,
 		request.ReceiverTeamID,
 		matchDate,
 		request.Location,
+		request.VenueLatitude,
+		request.VenueLongitude,
 		request.Message,
 	)
 
@@ -288,7 +327,20 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		    updated_at = NOW()
 		WHERE id = $1
 		AND receiver_team_id = $2
-		AND status = 'PENDING'`,
+		AND status = 'PENDING'
+		AND EXISTS (
+			SELECT 1 FROM teams sender
+			JOIN teams receiver ON receiver.id = match_requests.receiver_team_id
+			WHERE sender.id = match_requests.sender_team_id
+			AND sender.football_division IS NOT NULL
+			AND sender.age_category IS NOT NULL
+			AND sender.football_division = receiver.football_division
+			AND sender.age_category = receiver.age_category
+			AND sender.verification_status = 'VERIFIED'
+			AND receiver.verification_status = 'VERIFIED'
+			AND sender.expiry_date > NOW()
+			AND receiver.expiry_date > NOW()
+		)`,
 		request.MatchRequestID,
 		receiverTeamID,
 	)
@@ -684,17 +736,6 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	verified, err := teams.IsTeamVerified(teamID)
-	if err != nil {
-		http.Error(w, "Failed to check team", http.StatusInternalServerError)
-		return
-	}
-
-	if !verified {
-		http.Error(w, "Team must be verified", http.StatusForbidden)
-		return
-	}
-
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil {
 		http.Error(w, "Database connection failed", http.StatusInternalServerError)
@@ -704,11 +745,16 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := conn.Query(
 		r.Context(),
-		`SELECT id, sender_team_id, receiver_team_id, match_date,
-		        location, message, status, created_at, updated_at
-		 FROM match_requests
-		 WHERE sender_team_id = $1 OR receiver_team_id = $1
-		 ORDER BY created_at DESC`,
+		`SELECT m.id, m.sender_team_id, m.receiver_team_id, m.match_date,
+		        m.location, m.venue_latitude, m.venue_longitude, m.message, m.status, m.created_at, m.updated_at,
+		        res.sender_score, res.receiver_score,
+		        EXISTS (SELECT 1 FROM match_result_submissions sub WHERE sub.match_request_id=m.id AND sub.team_id=$1),
+		        EXISTS (SELECT 1 FROM match_team_completions c WHERE c.match_request_id=m.id AND c.team_id=$1),
+		        (SELECT COUNT(*)::integer FROM match_messages msg WHERE msg.match_request_id=m.id AND msg.sender_team_id<>$1 AND msg.created_at > COALESCE((SELECT rd.last_read_at FROM match_chat_reads rd WHERE rd.match_request_id=m.id AND rd.team_id=$1), '-infinity'::timestamptz))
+		 FROM match_requests m
+		 LEFT JOIN match_results res ON res.match_request_id=m.id
+		 WHERE m.sender_team_id = $1 OR m.receiver_team_id = $1
+		 ORDER BY m.created_at DESC`,
 		teamID,
 	)
 
@@ -729,10 +775,17 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 			&match.ReceiverTeamID,
 			&match.MatchDate,
 			&match.Location,
+			&match.VenueLatitude,
+			&match.VenueLongitude,
 			&match.Message,
 			&match.Status,
 			&match.CreatedAt,
 			&match.UpdatedAt,
+			&match.SenderScore,
+			&match.ReceiverScore,
+			&match.ResultPending,
+			&match.CompletedForTeam,
+			&match.UnreadMessages,
 		)
 
 		if err != nil {
@@ -756,4 +809,9 @@ func GetTeamMatches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(matchRequests)
+}
+
+func validVenueCoordinates(lat, lon *float64) bool {
+	if lat == nil || lon == nil { return lat == nil && lon == nil }
+	return !math.IsNaN(*lat) && !math.IsNaN(*lon) && !math.IsInf(*lat, 0) && !math.IsInf(*lon, 0) && *lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180
 }

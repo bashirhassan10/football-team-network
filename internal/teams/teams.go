@@ -16,6 +16,8 @@ type Team struct {
 	ID                 int        `json:"id"`
 	TeamName           string     `json:"team_name"`
 	Category           string     `json:"category"`
+	FootballDivision string `json:"football_division"`
+	AgeCategory string `json:"age_category"`
 	ContactName        string     `json:"contact_name"`
 	Phone              string     `json:"phone"`
 	Email              string     `json:"email"`
@@ -33,9 +35,12 @@ type Team struct {
 
 // TeamDirectory contains only information safe for the team directory.
 type TeamDirectory struct {
+	OfficiallyRegistered bool `json:"officially_registered"`
 	ID                 int    `json:"id"`
 	TeamName           string `json:"team_name"`
 	Category           string `json:"category"`
+	FootballDivision string `json:"football_division"`
+	AgeCategory string `json:"age_category"`
 	PitchAddress       string `json:"pitch_address"`
 	VerificationStatus string `json:"verification_status"`
 	StateID            int    `json:"state_id"`
@@ -47,14 +52,19 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	stateID := r.URL.Query().Get("state_id")
 	lgaID := r.URL.Query().Get("lga_id")
 	category := r.URL.Query().Get("category")
+	division := r.URL.Query().Get("football_division")
+	age := r.URL.Query().Get("age_category")
 
 	query := `
 		SELECT
 			id,
 			team_name,
 			category,
+			COALESCE(football_division, ''),
+			COALESCE(age_category, ''),
 			pitch_address,
 			verification_status,
+			registration_classification = 'OFFICIALLY_REGISTERED',
 			state_id,
 			lga_id
 		FROM teams
@@ -91,10 +101,10 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if category != "" {
-		if category != "Academy" && category != "Normal Team" {
+		if category != "Football Club" && category != "Football Academy" {
 			http.Error(
 				w,
-				"Category must be Academy or Normal Team",
+				"Category must be Football Academy or Football Club",
 				http.StatusBadRequest,
 			)
 			return
@@ -105,6 +115,8 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 		argNumber++
 	}
 
+	if division != "" { if division != "MENS" && division != "WOMENS" { http.Error(w,"Invalid division",400);return };query += " AND football_division = $" + strconv.Itoa(argNumber);args=append(args,division);argNumber++ }
+	if age != "" { if age != "U13" && age != "U15" && age != "U17" && age != "U20" && age != "SENIOR" {http.Error(w,"Invalid age category",400);return};query += " AND age_category = $" + strconv.Itoa(argNumber);args=append(args,age);argNumber++ }
 	query += " ORDER BY team_name"
 
 	conn, err := database.ConnectContext(r.Context())
@@ -142,8 +154,11 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 			&team.ID,
 			&team.TeamName,
 			&team.Category,
+			&team.FootballDivision,
+			&team.AgeCategory,
 			&team.PitchAddress,
 			&team.VerificationStatus,
+			&team.OfficiallyRegistered,
 			&team.StateID,
 			&team.LGAID,
 		)
@@ -187,21 +202,25 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	team.Phone = strings.TrimSpace(team.Phone)
 	team.Email = strings.TrimSpace(team.Email)
 	team.PitchAddress = strings.TrimSpace(team.PitchAddress)
+	team.FootballDivision = strings.ToUpper(strings.TrimSpace(team.FootballDivision))
+	team.AgeCategory = strings.ToUpper(strings.TrimSpace(team.AgeCategory))
 
 	if team.TeamName == "" {
 		http.Error(w, "Team name is required", http.StatusBadRequest)
 		return
 	}
 
-	if team.Category != "Academy" && team.Category != "Normal Team" {
+	if team.Category != "Football Academy" && team.Category != "Football Club" {
 		http.Error(
 			w,
-			"Category must be Academy or Normal Team",
+			"Category must be Football Academy or Football Club",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
+	if team.FootballDivision != "MENS" && team.FootballDivision != "WOMENS" { http.Error(w, "Invalid football division", http.StatusBadRequest); return }
+	if team.AgeCategory != "U13" && team.AgeCategory != "U15" && team.AgeCategory != "U17" && team.AgeCategory != "U20" && team.AgeCategory != "SENIOR" { http.Error(w, "Invalid age category", http.StatusBadRequest); return }
 	if team.ContactName == "" {
 		http.Error(w, "Contact name is required", http.StatusBadRequest)
 		return
@@ -315,6 +334,8 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO teams (
 			team_name,
 			category,
+			football_division,
+			age_category,
 			contact_name,
 			phone,
 			email,
@@ -323,9 +344,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 			state_id,
 			lga_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		team.TeamName,
 		team.Category,
+		team.FootballDivision,
+		team.AgeCategory,
 		team.ContactName,
 		team.Phone,
 		team.Email,
@@ -408,6 +431,14 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 			resubmit_deadline = NULL
 		WHERE id = $1
 		AND verification_status = 'PENDING_REVIEW'
+		AND EXISTS (
+			SELECT 1 FROM payments p
+			WHERE p.team_id = teams.id
+			  AND p.status = 'SUCCESS'
+			  AND p.amount = 5000
+			  AND p.currency = 'NGN'
+			  AND p.review_consumed_at IS NOT NULL
+		)
 		AND (
 			SELECT COUNT(*) = 3 AND BOOL_AND(latest.status = 'APPROVED')
 			FROM (

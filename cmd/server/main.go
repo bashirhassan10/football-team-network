@@ -116,10 +116,19 @@ func main() {
 	http.HandleFunc("/api/teams", teams.HandleTeams)
 	http.HandleFunc("/api/teams/", teams.GetPublicTeamProfile)
 
+	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
+	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
+	http.HandleFunc("/api/team/settings", auth.Middleware(teams.AccountSettings))
+	http.HandleFunc("/api/team/football-category", auth.Middleware(teams.FootballCategory))
+	http.HandleFunc("/api/team/logo", auth.Middleware(teams.TeamLogo))
+	http.HandleFunc("/api/teams/logo", teams.PublicTeamLogo)
+
 	http.HandleFunc(
 		"/api/admin/teams/pending-review",
 		admin.Auth(teams.ListPendingReviewTeams),
 	)
+
+	http.HandleFunc("/api/admin/teams/registration-classification", admin.Auth(teams.ClassifyRegistration))
 
 	http.HandleFunc(
 		"/api/teams/approve",
@@ -186,10 +195,13 @@ func main() {
 		auth.Middleware(matches.CancelMatchRequest),
 	)
 
+	http.HandleFunc("/api/matches/result", auth.Middleware(matches.SubmitMatchResult))
 	http.HandleFunc(
 		"/api/matches/complete",
-		auth.Middleware(matches.CompleteMatchRequest),
+		auth.Middleware(matches.CompleteMatchForTeam),
 	)
+
+	http.HandleFunc("/api/matches/fixtures", auth.Middleware(matches.AcceptedFixtures))
 
 	http.HandleFunc(
 		"/api/matches/team",
@@ -208,11 +220,15 @@ func main() {
 
 	http.HandleFunc("/api/auth/forgot-password", auth.ForgotPassword)
 	http.HandleFunc("/api/auth/reset-password", auth.ResetPassword)
+	http.HandleFunc("/api/auth/request-email-change", auth.Middleware(auth.RequestEmailChange))
+	http.HandleFunc("/api/auth/confirm-email-change", auth.ConfirmEmailChange)
 
 	http.HandleFunc(
 		"/api/payments",
 		auth.Middleware(auth.RequireTeamOwnership(payments.CreatePayment)),
 	)
+
+	http.HandleFunc("/api/payments/status", auth.Middleware(payments.GetPaymentStatus))
 
 	http.HandleFunc(
 		"/api/payments/verify",

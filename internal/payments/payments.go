@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -105,6 +106,26 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enforce the document gate on the backend, not only in the frontend.
+	// The most recently uploaded document of each required type must be approved.
+	var approvedRequiredDocuments bool
+	err = conn.QueryRow(r.Context(), `WITH latest AS (
+		SELECT DISTINCT ON (document_type) document_type, status
+		FROM verification_documents
+		WHERE team_id = $1
+		  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+		ORDER BY document_type, uploaded_at DESC, id DESC
+	)
+	SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED') FROM latest`, request.TeamID).Scan(&approvedRequiredDocuments)
+	if err != nil {
+		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
+		return
+	}
+	if !approvedRequiredDocuments {
+		http.Error(w, "All three verification documents must be approved before payment", http.StatusBadRequest)
+		return
+	}
+
 	paystackRequest := map[string]interface{}{"email": email, "amount": 500000}
 	requestBody, err := json.Marshal(paystackRequest)
 	if err != nil {
@@ -127,6 +148,19 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Do not log Paystack response bodies: they may contain customer details.
+		category := "upstream_error"
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			category = "authorization_rejected"
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			category = "request_rejected"
+		case http.StatusTooManyRequests:
+			category = "rate_limited"
+		default:
+			if resp.StatusCode >= 500 { category = "paystack_unavailable" }
+		}
+		log.Printf("paystack initialize rejected: upstream_status=%d category=%s", resp.StatusCode, category)
 		http.Error(w, "Paystack returned an error", http.StatusBadGateway)
 		return
 	}
@@ -226,8 +260,29 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var paystackResponse PaystackVerifyResponse
-	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status || paystackResponse.Data.Status != "success" || paystackResponse.Data.Reference != request.Reference || paystackResponse.Data.Amount != 500000 || paystackResponse.Data.Currency != "NGN" {
-		http.Error(w, "Payment is not successful", http.StatusBadRequest)
+	if err = json.Unmarshal(body, &paystackResponse); err != nil || !paystackResponse.Status || paystackResponse.Data.Reference != request.Reference {
+		http.Error(w, "Payment verification response is invalid", http.StatusBadGateway)
+		return
+	}
+	// Only mark a transaction FAILED when Paystack explicitly confirms a terminal
+	// failure for the matching reference. Network errors and pending transactions
+	// must never be treated as final failures.
+	switch paystackResponse.Data.Status {
+	case "failed", "abandoned", "reversed":
+		_, err = conn.Exec(r.Context(), `UPDATE payments SET status = 'FAILED' WHERE payment_reference = $1 AND team_id = $2 AND status = 'PENDING'`, request.Reference, teamID)
+		if err != nil {
+			http.Error(w, "Failed to update payment status", http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, "Payment failed. You may start a new test payment.", http.StatusBadRequest)
+		return
+	case "success":
+		if !validPaystackSuccess(paystackResponse, request.Reference) {
+			http.Error(w, "Payment amount or currency mismatch", http.StatusBadRequest)
+			return
+		}
+	default:
+		http.Error(w, "Payment is not successful yet", http.StatusBadRequest)
 		return
 	}
 
@@ -299,4 +354,14 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// validPaystackSuccess checks Paystack's returned transaction identity and value.
+// This pure function can be tested with isolated synthetic fixtures: no keys,
+// database changes, HTTP calls, or payment status mutations are involved.
+func validPaystackSuccess(response PaystackVerifyResponse, expectedReference string) bool {
+ return response.Status && expectedReference != "" &&
+  response.Data.Status == "success" &&
+  response.Data.Reference == expectedReference &&
+  response.Data.Amount == 500000 && response.Data.Currency == "NGN"
 }

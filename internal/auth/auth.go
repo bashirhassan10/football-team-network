@@ -2,6 +2,8 @@ package auth
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,7 +120,15 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 
 	var teamID int
 	var email string
-	err = conn.QueryRow(r.Context(), `SELECT id, email FROM teams WHERE LOWER(email)=LOWER($1) ORDER BY CASE WHEN verification_status='VERIFIED' THEN 0 ELSE 1 END, created_at ASC, id ASC LIMIT 1`, request.Email).Scan(&teamID, &email)
+	var matchingAccounts int
+	var oldHash string
+	err = conn.QueryRow(r.Context(), `SELECT COUNT(*) FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&matchingAccounts)
+	if err != nil || matchingAccounts != 1 {
+		if err != nil { log.Printf("password reset: account count query failed: %v", err) } else if matchingAccounts > 1 { log.Printf("password reset: ambiguous email address (%d accounts); manual ownership resolution required", matchingAccounts) }
+		generic()
+		return
+	}
+	err = conn.QueryRow(r.Context(), `SELECT id, email, password_hash FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&teamID, &email, &oldHash)
 	if err != nil { log.Printf("password reset: account lookup did not produce a reset target: %v", err); generic(); return }
 	log.Printf("password reset: reset target found (team_id=%d)", teamID)
 
@@ -138,7 +148,8 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("password reset: required configuration present")
 
-	claims := jwt.MapClaims{"team_id":teamID,"email":email,"purpose":"password_reset","exp":time.Now().Add(30*time.Minute).Unix()}
+	fingerprint := sha256.Sum256([]byte(oldHash))
+	claims := jwt.MapClaims{"team_id":teamID,"email":email,"password_fingerprint":hex.EncodeToString(fingerprint[:]),"purpose":"password_reset","exp":time.Now().Add(30*time.Minute).Unix()}
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token, err := t.SignedString([]byte(secret))
 	if err != nil { log.Printf("password reset: failed to sign reset token: %v", err); generic(); return }
@@ -193,12 +204,14 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	idFloat, ok := claims["team_id"].(float64)
 	if !ok { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
 
+	fingerprintClaim, ok := claims["password_fingerprint"].(string)
+	if !ok || len(fingerprintClaim) != 64 { http.Error(w, "Invalid reset link", http.StatusBadRequest); return }
 	hash, err := HashPassword(request.Password)
 	if err != nil { http.Error(w, "Failed to secure password", http.StatusInternalServerError); return }
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
-	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2`, hash, int(idFloat))
+	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')=$4`, hash, int(idFloat), claims["email"], fingerprintClaim)
 	if err != nil || result.RowsAffected() != 1 { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message":"Password reset successfully. You can now sign in."})
