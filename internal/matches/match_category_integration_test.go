@@ -9,7 +9,7 @@ import (
 )
 
 // This integration test requires an isolated PostgreSQL TEST_DATABASE_URL.
-// It exercises the same SQL compatibility predicate used by CreateMatchRequest.
+// It tests verification and category eligibility using a combined SQL predicate.\n// Production code performs verification separately from its category SQL.
 // It does not test the HTTP handler or verification gate end-to-end.
 func TestMatchCategoryCompatibilitySQL(t *testing.T) {
  url := os.Getenv("TEST_DATABASE_URL")
@@ -29,12 +29,14 @@ func TestMatchCategoryCompatibilitySQL(t *testing.T) {
  _, err = tx.Exec(ctx, `CREATE TEMP TABLE teams (
   id integer PRIMARY KEY,
   football_division text,
-  age_category text
+  age_category text,
+  verification_status text
  ) ON COMMIT DROP`)
  if err != nil { t.Fatal(err) }
- _, err = tx.Exec(ctx, `INSERT INTO teams (id,football_division,age_category) VALUES
- (1,'MENS','U17'),(2,'MENS','U17'),(3,'WOMENS','U17'),
- (4,'MENS','SENIOR'),(5,NULL,NULL),(6,'WOMENS','SENIOR')`)
+ _, err = tx.Exec(ctx, `INSERT INTO teams (id,football_division,age_category,verification_status) VALUES
+ (1,'MENS','U17','VERIFIED'),(2,'MENS','U17','VERIFIED'),(3,'WOMENS','U17','VERIFIED'),
+ (4,'MENS','SENIOR','VERIFIED'),(5,NULL,NULL,'VERIFIED'),(6,'WOMENS','SENIOR','VERIFIED'),
+ (7,'MENS','U17','UNVERIFIED')`)
  if err != nil { t.Fatal(err) }
 
  cases := []struct {name string; sender, receiver int; allowed bool}{
@@ -45,6 +47,8 @@ func TestMatchCategoryCompatibilitySQL(t *testing.T) {
   {"unclassified sender",5,1,false},
   {"different gender and age",1,6,false},
   {"unknown receiver",1,99,false},
+  {"unverified receiver",1,7,false},
+  {"unverified sender",7,1,false},
  }
  for _, tc := range cases {
   t.Run(tc.name,func(t *testing.T){
@@ -52,6 +56,8 @@ func TestMatchCategoryCompatibilitySQL(t *testing.T) {
    err := tx.QueryRow(ctx, `SELECT EXISTS (
     SELECT 1 FROM teams sender JOIN teams receiver ON receiver.id = $2
     WHERE sender.id = $1
+    AND sender.verification_status = 'VERIFIED'
+    AND receiver.verification_status = 'VERIFIED'
     AND sender.football_division IS NOT NULL
     AND sender.age_category IS NOT NULL
     AND sender.football_division = receiver.football_division
