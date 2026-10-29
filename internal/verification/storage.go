@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"fmt"
 	"net/http"
 	"io"
@@ -141,6 +142,7 @@ func (s *SupabaseStorage) Get(ctx context.Context, storageKey string) ([]byte, e
 		Key:    aws.String(storageKey),
 	})
 	if err != nil {
+		log.Printf("verification storage read failed: provider=supabase bucket=%q error_type=%T error=%v", s.bucket, err, err)
 		return nil, errors.New("failed to retrieve verification document")
 	}
 	defer output.Body.Close()
