@@ -53,6 +53,23 @@ jobs:
           ! grep -q -- '--- SKIP:' /tmp/nfn-sql-test.log
       - name: Verify JWT middleware HTTP tests
         run: go test ./internal/matches -run '^TestMatchRequestJWTAuthenticationHTTP$' -v -count=1
+      - name: Verify authenticated database E2E really ran
+        run: |
+          set -o pipefail
+          go test ./internal/matches -run '^TestMatchRequestAuthenticatedDatabaseE2E
+        run: go vet ./...
+      - name: Build server
+        run: go build ./cmd/server
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t football-team-network:ci .
+ -v -count=1 | tee /tmp/nfn-e2e.log
+          grep -q -- '--- PASS: TestMatchRequestAuthenticatedDatabaseE2E' /tmp/nfn-e2e.log
+          ! grep -q -- '--- SKIP:' /tmp/nfn-e2e.log
       - name: Run go vet
         run: go vet ./...
       - name: Build server
