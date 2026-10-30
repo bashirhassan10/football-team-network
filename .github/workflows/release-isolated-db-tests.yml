@@ -33,4 +33,4 @@ jobs:
       - name: Execute isolated SQL integration tests (no skip)
         run: go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL$' -v -count=1
       - name: Execute early HTTP guard tests
-        run: go test ./internal/matches -run 'TestCreateMatchRequestEarlyGuards' -v -count=1
+        run: go test ./internal/matches -run 'TestCreateMatchRequestEarlyHTTPGuards|TestMatchRequestJWTAuthenticationHTTP' -v -count=1
