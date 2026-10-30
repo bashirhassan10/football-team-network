@@ -2,6 +2,7 @@ package matches
 
 import (
  "context"
+ "encoding/json"
  "fmt"
  "net/http"
  "net/http/httptest"
@@ -30,7 +31,7 @@ func TestMatchRequestAuthenticatedDatabaseE2E(t *testing.T) {
  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  sender_team_id integer, receiver_team_id integer, match_date timestamptz,
  location text, venue_latitude double precision, venue_longitude double precision,
- message text, status text, updated_at timestamptz
+ message text, status text, created_at timestamptz DEFAULT now(), updated_at timestamptz
  )`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`TRUNCATE TABLE match_requests, teams RESTART IDENTITY`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`INSERT INTO teams VALUES
@@ -66,4 +67,37 @@ func TestMatchRequestAuthenticatedDatabaseE2E(t *testing.T) {
  var status string
  if err:=conn.QueryRow(ctx,`SELECT status FROM match_requests WHERE id=$1`,id).Scan(&status);err!=nil{t.Fatal(err)}
  if status!="ACCEPTED"{t.Fatalf("status=%s",status)}
+ // The same confirmed fixture must be visible to both teams and the network calendar.
+ get:=func(teamID int,handler http.HandlerFunc,path string) *httptest.ResponseRecorder {
+  t.Helper()
+  req:=httptest.NewRequest(http.MethodGet,path,nil)
+  req.Header.Set("Authorization","Bearer "+token(teamID))
+  rec:=httptest.NewRecorder()
+  auth.Middleware(handler)(rec,req)
+  if rec.Code!=http.StatusOK {t.Fatalf("GET %s for team %d: HTTP %d: %s",path,teamID,rec.Code,rec.Body.String())}
+  return rec
+ }
+ // Match Centre requires these related tables even if the test match has no scores or chat.
+ for _,sql:=range []string{
+  `CREATE TABLE IF NOT EXISTS match_results (match_request_id integer PRIMARY KEY,sender_score integer,receiver_score integer)`,
+  `CREATE TABLE IF NOT EXISTS match_result_submissions (match_request_id integer,team_id integer)`,
+  `CREATE TABLE IF NOT EXISTS match_team_completions (match_request_id integer,team_id integer)`,
+  `CREATE TABLE IF NOT EXISTS match_messages (match_request_id integer,sender_team_id integer,created_at timestamptz)`,
+  `CREATE TABLE IF NOT EXISTS match_chat_reads (match_request_id integer,team_id integer,last_read_at timestamptz)`,
+ } {if _,err:=conn.Exec(ctx,sql);err!=nil{t.Fatal(err)}}
+ for _,teamID:=range []int{101,102}{
+  rec:=get(teamID,GetTeamMatches,"/api/matches/team")
+  var mine []MatchRequest
+  if err:=json.Unmarshal(rec.Body.Bytes(),&mine);err!=nil{t.Fatal(err)}
+  found:=false
+  for _,m:=range mine {if m.ID==id && m.Status=="ACCEPTED" {found=true}}
+  if !found {t.Fatalf("team %d My Fixtures missing accepted match %d",teamID,id)}
+ }
+ rec:=get(101,AcceptedFixtures,"/api/matches/fixtures")
+ var fixtures []Fixture
+ if err:=json.Unmarshal(rec.Body.Bytes(),&fixtures);err!=nil{t.Fatal(err)}
+ found:=false
+ for _,f:=range fixtures {if f.ID==id && f.Status=="ACCEPTED" && f.SenderTeamID==101 && f.ReceiverTeamID==102 {found=true}}
+ if !found {t.Fatalf("All Fixtures missing accepted match %d",id)}
+
 }
