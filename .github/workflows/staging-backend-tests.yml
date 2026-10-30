@@ -31,5 +31,17 @@ jobs:
           cache: true
       - name: Run all backend tests
         run: go test ./... -count=1
+      - name: Report isolated database integration-test coverage
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::warning::TEST_DATABASE_URL is not configured; database integration tests are SKIPPED. CI success does not establish database integration coverage."
+            echo "Database integration tests: SKIPPED (no isolated test database configured)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Running database integration tests against configured isolated TEST_DATABASE_URL" >> "$GITHUB_STEP_SUMMARY"
+            go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL        run: go build -o /tmp/nfn-staging-server ./cmd/server
+ -count=1 -v
+          fi
       - name: Build backend
         run: go build -o /tmp/nfn-staging-server ./cmd/server
