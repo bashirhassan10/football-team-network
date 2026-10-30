@@ -32,6 +32,7 @@ func TestMatchRequestAuthenticatedDatabaseE2E(t *testing.T) {
  location text, venue_latitude double precision, venue_longitude double precision,
  message text, status text, updated_at timestamptz
  )`);if err!=nil {t.Fatal(err)}
+ _,err=conn.Exec(ctx,`TRUNCATE TABLE match_requests, teams RESTART IDENTITY`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`INSERT INTO teams VALUES
  (101,'VERIFIED',now()+interval '30 days','MENS','U17'),
  (102,'VERIFIED',now()+interval '30 days','MENS','U17'),
