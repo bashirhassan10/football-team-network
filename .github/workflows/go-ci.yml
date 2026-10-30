@@ -17,6 +17,22 @@ permissions:
 jobs:
   test-and-vet:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nfn_test
+          POSTGRES_PASSWORD: nfn_test_only
+          POSTGRES_DB: nfn_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nfn_test -d nfn_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://nfn_test:nfn_test_only@localhost:5432/nfn_test?sslmode=disable
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +53,42 @@ jobs:
 
       - name: Run tests
         run: go test ./...
+
+      - name: Verify isolated SQL integration tests actually ran
+        run: go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Build server
+        run: go build ./cmd/server
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t football-team-network:ci .
+ -v -count=1 | tee /tmp/nfn-sql-test.log && ! grep -q -- '--- SKIP:' /tmp/nfn-sql-test.log
+
+      - name: Verify JWT middleware HTTP tests
+        run: go test ./internal/matches -run '^TestMatchRequestJWTAuthenticationHTTP
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Build server
+        run: go build ./cmd/server
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t football-team-network:ci .
+ -v -count=1
 
       - name: Run go vet
         run: go vet ./...
