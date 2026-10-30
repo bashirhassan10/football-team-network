@@ -1,5 +1,4 @@
 name: Go CI
-
 on:
   push:
     branches:
@@ -10,10 +9,8 @@ on:
     branches:
       - master
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   test-and-vet:
     runs-on: ubuntu-latest
@@ -36,71 +33,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-
       - name: Download dependencies
         run: go mod download
-
       - name: Verify module files are tidy
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
-
       - name: Run tests
         run: go test ./...
-
       - name: Verify isolated SQL integration tests actually ran
-        run: go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL
-      - name: Run go vet
-        run: go vet ./...
-
-      - name: Build server
-        run: go build ./cmd/server
-
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Build production image
-        run: docker build -t football-team-network:ci .
- -v -count=1 | tee /tmp/nfn-sql-test.log && ! grep -q -- '--- SKIP:' /tmp/nfn-sql-test.log
-
+        run: |
+          go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL$' -v -count=1 | tee /tmp/nfn-sql-test.log
+          grep -q -- '--- PASS: TestMatchCategoryCompatibilitySQL' /tmp/nfn-sql-test.log
+          ! grep -q -- '--- SKIP:' /tmp/nfn-sql-test.log
       - name: Verify JWT middleware HTTP tests
-        run: go test ./internal/matches -run '^TestMatchRequestJWTAuthenticationHTTP
+        run: go test ./internal/matches -run '^TestMatchRequestJWTAuthenticationHTTP$' -v -count=1
       - name: Run go vet
         run: go vet ./...
-
       - name: Build server
         run: go build ./cmd/server
-
   docker-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Build production image
-        run: docker build -t football-team-network:ci .
- -v -count=1
-
-      - name: Run go vet
-        run: go vet ./...
-
-      - name: Build server
-        run: go build ./cmd/server
-
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Build production image
         run: docker build -t football-team-network:ci .
