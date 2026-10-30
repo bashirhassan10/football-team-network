@@ -31,5 +31,15 @@ jobs:
           cache: true
       - name: Run all backend tests
         run: go test ./... -count=1
+      - name: Verify isolated database integration tests
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::error::TEST_DATABASE_URL is missing. Database integration tests must not be skipped."
+            exit 1
+          fi
+          go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL$' -count=1 -v
+          echo "Database integration tests: executed against isolated test database" >> "$GITHUB_STEP_SUMMARY"
       - name: Build backend
         run: go build -o /tmp/nfn-staging-server ./cmd/server
