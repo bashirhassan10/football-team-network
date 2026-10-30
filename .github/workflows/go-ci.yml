@@ -5,6 +5,7 @@ on:
       - master
       - feat/verification-documents
       - feat/production-deployment
+      - release/backend-reconciliation-20261030
   pull_request:
     branches:
       - master
@@ -48,6 +49,7 @@ jobs:
         run: go test ./...
       - name: Verify isolated SQL integration tests actually ran
         run: |
+          set -o pipefail
           go test ./internal/matches -run '^TestMatchCategoryCompatibilitySQL$' -v -count=1 | tee /tmp/nfn-sql-test.log
           grep -q -- '--- PASS: TestMatchCategoryCompatibilitySQL' /tmp/nfn-sql-test.log
           ! grep -q -- '--- SKIP:' /tmp/nfn-sql-test.log
@@ -56,18 +58,7 @@ jobs:
       - name: Verify authenticated database E2E really ran
         run: |
           set -o pipefail
-          go test ./internal/matches -run '^TestMatchRequestAuthenticatedDatabaseE2E
-        run: go vet ./...
-      - name: Build server
-        run: go build ./cmd/server
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Build production image
-        run: docker build -t football-team-network:ci .
- -v -count=1 | tee /tmp/nfn-e2e.log
+          go test ./internal/matches -run '^TestMatchRequestAuthenticatedDatabaseE2E$' -v -count=1 | tee /tmp/nfn-e2e.log
           grep -q -- '--- PASS: TestMatchRequestAuthenticatedDatabaseE2E' /tmp/nfn-e2e.log
           ! grep -q -- '--- SKIP:' /tmp/nfn-e2e.log
       - name: Run go vet
