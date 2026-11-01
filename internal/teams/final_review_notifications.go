@@ -18,7 +18,7 @@ func notifyFinalReview(ctx context.Context, conn *pgx.Conn, teamID int, status, 
  testInbox := strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))
  if testInbox == "" { log.Print("final review notification skipped: staging test inbox not configured"); return }
  var teamName string
- if err := conn.QueryRow(ctx, "SELECT name FROM teams WHERE id = $1", teamID).Scan(&teamName); err != nil {
+ if err := conn.QueryRow(ctx, "SELECT team_name FROM teams WHERE id = $1", teamID).Scan(&teamName); err != nil {
   log.Printf("final review notification team lookup failed: %v", err)
   return
  }
