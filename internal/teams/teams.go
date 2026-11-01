@@ -470,6 +470,7 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyFinalReview(r.Context(), conn, request.TeamID, "VERIFIED", "")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
@@ -567,6 +568,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyFinalReview(r.Context(), conn, request.TeamID, "REJECTED", request.Reason)
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
