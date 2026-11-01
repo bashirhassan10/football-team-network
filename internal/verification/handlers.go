@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+ "os"
+ "football-team-network/internal/notifications"
 	"net/http"
 	"strconv"
 	"strings"
@@ -264,6 +266,7 @@ func ApproveDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.ReviewedAt = reviewedAt.UTC().Format(time.RFC3339)
+ notifyDocumentReview(r.Context(),conn,response.TeamID,request.DocumentID,"APPROVED","")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
 }
@@ -336,6 +339,7 @@ func RejectDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.ReviewedAt = reviewedAt.UTC().Format(time.RFC3339)
+ notifyDocumentReview(r.Context(),conn,response.TeamID,request.DocumentID,"REJECTED",request.RejectionReason)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
 }
@@ -463,4 +467,21 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+// notifyDocumentReview is opt-in and restricted to a designated staging test inbox.
+// Email failures never undo an already committed document review.
+func notifyDocumentReview(ctx context.Context, conn *pgx.Conn, teamID int, documentID int64, status, reason string) {
+ if os.Getenv("NOTIFICATION_EMAILS_ENABLED") != "true" {return}
+ testInbox := strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))
+ if testInbox == "" { log.Print("document notification skipped: no staging test inbox"); return }
+ var teamEmail, docType string
+ err := conn.QueryRow(ctx,`SELECT t.email, d.document_type FROM teams t JOIN verification_documents d ON d.team_id=t.id WHERE t.id=$1 AND d.id=$2`,teamID,documentID).Scan(&teamEmail,&docType)
+ if err!=nil {log.Printf("document notification lookup failed: %v",err);return}
+ // In staging, never send to the real team's email. Include no identity documents.
+ body := notifications.DocumentReviewBody(docType,status,reason)
+ body += "\nStaging test only; notification intended for a registered team.\n"
+ _ = teamEmail // Queried to confirm the owning team has a registered address.
+ emailCtx,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
+ if err:=notifications.FromEnv().Send(emailCtx,testInbox,notifications.DocumentReviewSubject(status),body);err!=nil{log.Printf("document notification send failed: %v",err)}
 }
