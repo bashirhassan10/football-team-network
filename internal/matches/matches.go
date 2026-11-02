@@ -198,7 +198,8 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save match request
-	_, err = conn.Exec(
+	var newMatchID int64
+	err = conn.QueryRow(
 		r.Context(),
 		`INSERT INTO match_requests (
 			sender_team_id,
@@ -210,7 +211,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 			message,
 			status
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING') RETURNING id`,
 		senderTeamID,
 		request.ReceiverTeamID,
 		matchDate,
@@ -218,7 +219,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		request.VenueLatitude,
 		request.VenueLongitude,
 		request.Message,
-	)
+	).Scan(&newMatchID)
 
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -239,6 +240,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, newMatchID, "REQUESTED")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
@@ -363,6 +365,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, int64(request.MatchRequestID), "ACCEPTED")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
@@ -473,6 +476,7 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, int64(request.MatchRequestID), "DECLINED")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
