@@ -480,7 +480,7 @@ func notifyDocumentReview(ctx context.Context, conn *pgx.Conn, teamID int, docum
  if err!=nil {log.Printf("document notification lookup failed: %v",err);return}
  // In staging, never send to the real team's email. Include no identity documents.
  body := notifications.DocumentReviewBody(docType,status,reason)
- body += "\\nStaging test only; notification intended for a registered team.\\n"
+ body += "\nStaging test only; notification intended for a registered team.\n"
  _ = teamEmail // Queried to confirm the owning team has a registered address.
  emailCtx,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
  if err:=notifications.FromEnv().Send(emailCtx,testInbox,notifications.DocumentReviewSubject(status),body);err!=nil{log.Printf("document notification send failed: %v",err)}
