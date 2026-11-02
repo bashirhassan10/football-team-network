@@ -156,6 +156,15 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if err != nil { log.Printf("password reset: failed to sign reset token: %v", err); generic(); return }
 	log.Printf("password reset: reset token created")
 	resetURL := appURL + "/reset-password?token=" + url.QueryEscape(token)
+	// In staging, send reset links only to the configured test inbox.
+	// Do not issue a reset email to an unrelated account holder during testing.
+	if strings.EqualFold(os.Getenv("NOTIFICATION_EMAILS_ENABLED"), "true") && os.Getenv("NOTIFICATION_TEST_EMAIL") != "" {
+		if !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))) {
+			log.Printf("password reset: staging safety guard blocked non-test recipient")
+			generic()
+			return
+		}
+	}
 
 	payload, _ := json.Marshal(map[string]interface{}{
 		"from": from, "to": []string{email}, "subject": "Reset your Football Team Network password",
