@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"crypto/sha256"
+ "crypto/subtle"
 	"encoding/hex"
 	"context"
 	"encoding/json"
@@ -211,8 +212,15 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
-	result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')=$4`, hash, int(idFloat), claims["email"], fingerprintClaim)
-	if err != nil || result.RowsAffected() != 1 { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
+	var existingHash string
+ err = conn.QueryRow(r.Context(), `SELECT password_hash FROM teams WHERE id=$1 AND LOWER(email)=LOWER($2)`, int(idFloat), claims["email"]).Scan(&existingHash)
+ if err != nil { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
+ currentFingerprint := sha256.Sum256([]byte(existingHash))
+ expectedFingerprint, decodeErr := hex.DecodeString(fingerprintClaim)
+ if decodeErr != nil || subtle.ConstantTimeCompare(currentFingerprint[:], expectedFingerprint) != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
+ result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND password_hash=$4`, hash, int(idFloat), claims["email"], existingHash)
+ if err != nil { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
+ if result.RowsAffected() != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message":"Password reset successfully. You can now sign in."})
 }
