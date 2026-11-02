@@ -101,10 +101,10 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if category != "" {
-		if category != "Football Club" && category != "Football Academy" {
+		if category != "Football Club" && category != "Football Academy" && category != "Old Boys" {
 			http.Error(
 				w,
-				"Category must be Football Academy or Football Club",
+				"Category must be Football Academy, Football Club, or Old Boys",
 				http.StatusBadRequest,
 			)
 			return
@@ -210,16 +210,17 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if team.Category != "Football Academy" && team.Category != "Football Club" {
+	if team.Category != "Football Academy" && team.Category != "Football Club" && team.Category != "Old Boys" {
 		http.Error(
 			w,
-			"Category must be Football Academy or Football Club",
+			"Category must be Football Academy, Football Club, or Old Boys",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
 	if team.FootballDivision != "MENS" && team.FootballDivision != "WOMENS" { http.Error(w, "Invalid football division", http.StatusBadRequest); return }
+	if team.Category == "Old Boys" { team.AgeCategory = "SENIOR" } // Internal compatibility value; no age limit for Old Boys.
 	if team.AgeCategory != "U13" && team.AgeCategory != "U15" && team.AgeCategory != "U17" && team.AgeCategory != "U20" && team.AgeCategory != "SENIOR" { http.Error(w, "Invalid age category", http.StatusBadRequest); return }
 	if team.ContactName == "" {
 		http.Error(w, "Contact name is required", http.StatusBadRequest)
