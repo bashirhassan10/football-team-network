@@ -380,7 +380,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
   } else {
    go func(to,name string) {
     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
-    body:="Welcome to Naija Football Network!\\n\\nYour team "+name+" has been registered successfully. Sign in to your dashboard to upload your verification documents.\\n\\nNaija Football Network"
+    body:="Welcome to Naija Football Network!\n\nYour team "+name+" has been registered successfully. Sign in to your dashboard to upload your verification documents.\n\nNaija Football Network"
     if err:=notifications.FromEnv().Send(ctx,to,"Welcome to Naija Football Network",body);err!=nil {log.Printf("registration notification failed: %v",err)} else {log.Printf("registration notification sent successfully")}
    }(recipient,team.TeamName)
   }
