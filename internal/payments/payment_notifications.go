@@ -25,4 +25,12 @@ func notifyPaymentSuccess(ctx context.Context, conn *pgx.Conn, reference string)
  emailCtx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
  defer cancel()
  if err:=notifications.FromEnv().Send(emailCtx,recipient,subject,body);err!=nil {log.Printf("payment notification send failed: %v",err)}
+ // Notify the NFN administrator only after a verified successful payment.
+ // ADMIN_NOTIFICATION_EMAIL is a separately configured NFN inbox, never Paystack's receipt address.
+ if adminEmail:=os.Getenv("ADMIN_NOTIFICATION_EMAIL"); adminEmail!="" {
+  adminSubject:="NFN: Verification payment received"
+  adminBody:="Naija Football Network admin alert\n\n"+teamName+" has a confirmed NGN 5,000 verification payment.\nReference: "+reference+"\nReview the team's verification status in the NFN admin dashboard.\n"
+  if err:=notifications.FromEnv().Send(emailCtx,adminEmail,adminSubject,adminBody);err!=nil {log.Printf("admin payment notification failed: %v",err)}
+ }
+
 }
