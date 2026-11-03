@@ -186,8 +186,12 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND sender.football_division IS NOT NULL
 		AND sender.age_category IS NOT NULL
 		AND sender.football_division = receiver.football_division
-		AND sender.age_category = receiver.age_category
-		AND (sender.category = receiver.category OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys'))
+				AND (
+			(sender.category = 'Old Boys' AND receiver.category = 'Old Boys')
+			OR (sender.category = 'Old Boys' AND receiver.category <> 'Old Boys' AND receiver.age_category = 'SENIOR')
+			OR (receiver.category = 'Old Boys' AND sender.category <> 'Old Boys' AND sender.age_category = 'SENIOR')
+			OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys' AND sender.age_category = receiver.age_category)
+		)
 	)`, senderTeamID, request.ReceiverTeamID).Scan(&compatible)
 	if err != nil {
 		http.Error(w, "Failed to check football categories", http.StatusInternalServerError)
@@ -338,8 +342,12 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 			AND sender.football_division IS NOT NULL
 			AND sender.age_category IS NOT NULL
 			AND sender.football_division = receiver.football_division
-			AND sender.age_category = receiver.age_category
-			AND (sender.category = receiver.category OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys'))
+						AND (
+			(sender.category = 'Old Boys' AND receiver.category = 'Old Boys')
+			OR (sender.category = 'Old Boys' AND receiver.category <> 'Old Boys' AND receiver.age_category = 'SENIOR')
+			OR (receiver.category = 'Old Boys' AND sender.category <> 'Old Boys' AND sender.age_category = 'SENIOR')
+			OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys' AND sender.age_category = receiver.age_category)
+		)
 			AND sender.verification_status = 'VERIFIED'
 			AND receiver.verification_status = 'VERIFIED'
 			AND sender.expiry_date > NOW()
