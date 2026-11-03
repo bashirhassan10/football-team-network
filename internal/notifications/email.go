@@ -40,3 +40,10 @@ func DocumentReviewBody(documentType,status,reason string) string {
  b.WriteString("\nSign in to your NFN dashboard to review your verification status.\n")
  return b.String()
 }
+
+// Recipient routes staging notifications to an optional test inbox. In production,
+// leave NOTIFICATION_TEST_EMAIL unset to deliver to the registered team.
+func Recipient(teamEmail string) string {
+ if inbox := strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL")); inbox != "" { return inbox }
+ return strings.TrimSpace(teamEmail)
+}
