@@ -5,7 +5,6 @@ import (
  "fmt"
  "log"
  "os"
- "strings"
  "time"
 
  "football-team-network/internal/notifications"
@@ -29,18 +28,18 @@ func matchNotificationText(event, sender, receiver, when, location string) (stri
 // Sends to a controlled test inbox only. Call after a successful insert/status transition.
 func notifyMatchEvent(ctx context.Context, conn *pgx.Conn, matchID int64, event string) {
  if os.Getenv("NOTIFICATION_EMAILS_ENABLED")!="true" {return}
- inbox:=strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))
- if inbox=="" {log.Print("match email skipped: staging test inbox missing");return}
- var sender,receiver,location string
+ var sender,receiver,location,senderEmail,receiverEmail string
  var matchDate time.Time
- err:=conn.QueryRow(ctx,`SELECT s.team_name, r.team_name, m.match_date, m.location
+ err:=conn.QueryRow(ctx,`SELECT s.team_name, r.team_name, m.match_date, m.location, s.email, r.email
  FROM match_requests m JOIN teams s ON s.id=m.sender_team_id JOIN teams r ON r.id=m.receiver_team_id
- WHERE m.id=$1`,matchID).Scan(&sender,&receiver,&matchDate,&location)
+ WHERE m.id=$1`,matchID).Scan(&sender,&receiver,&matchDate,&location,&senderEmail,&receiverEmail)
  if err!=nil {log.Printf("match email lookup failed: %v",err);return}
  subject,body:=matchNotificationText(event,sender,receiver,matchDate.Format(time.RFC1123),location)
  if subject=="" {return}
- body+="\nStaging test only; notification intended for a registered team.\n"
+ recipient:=receiverEmail
+ if event=="ACCEPTED" || event=="DECLINED" {recipient=senderEmail}
+ recipient=notifications.Recipient(recipient)
  emailCtx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
  defer cancel()
- if err:=notifications.FromEnv().Send(emailCtx,inbox,subject,body);err!=nil {log.Printf("match notification send failed: %v",err)}
+ if err:=notifications.FromEnv().Send(emailCtx,recipient,subject,body);err!=nil {log.Printf("match notification send failed: %v",err)}
 }
