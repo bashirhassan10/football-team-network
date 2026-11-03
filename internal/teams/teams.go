@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+ "log"
+ "os"
 	"strconv"
 	"strings"
 	"time"
 
 	"football-team-network/internal/auth"
 	"football-team-network/internal/database"
+ "football-team-network/internal/notifications"
 )
 
 type Team struct {
@@ -367,6 +370,21 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
+
+ // Email delivery is best-effort and never blocks successful registration.
+ if strings.EqualFold(os.Getenv("NOTIFICATION_EMAILS_ENABLED"), "true") {
+  recipient := strings.TrimSpace(team.Email)
+  testRecipient := strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))
+  if testRecipient != "" && !strings.EqualFold(recipient,testRecipient) {
+   log.Printf("registration notification skipped: recipient outside staging test inbox")
+  } else {
+   go func(to,name string) {
+    ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+    body:="Welcome to Naija Football Network!\\n\\nYour team "+name+" has been registered successfully. Sign in to your dashboard to upload your verification documents.\\n\\nNaija Football Network"
+    if err:=notifications.FromEnv().Send(ctx,to,"Welcome to Naija Football Network",body);err!=nil {log.Printf("registration notification failed: %v",err)} else {log.Printf("registration notification sent successfully")}
+   }(recipient,team.TeamName)
+  }
+ }
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
