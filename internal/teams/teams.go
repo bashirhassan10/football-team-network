@@ -374,10 +374,8 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
  // Email delivery is best-effort and never blocks successful registration.
  if strings.EqualFold(os.Getenv("NOTIFICATION_EMAILS_ENABLED"), "true") {
   recipient := strings.TrimSpace(team.Email)
-  testRecipient := strings.TrimSpace(os.Getenv("NOTIFICATION_TEST_EMAIL"))
-  if testRecipient != "" && !strings.EqualFold(recipient,testRecipient) {
-   log.Printf("registration notification skipped: recipient outside staging test inbox")
-  } else {
+  recipient = notifications.Recipient(recipient)
+  if recipient != "" {
    go func(to,name string) {
     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
     body:="Welcome to Naija Football Network!\n\nYour team "+name+" has been registered successfully. Sign in to your dashboard to upload your verification documents.\n\nNaija Football Network"
