@@ -25,7 +25,7 @@ func TestMatchRequestAuthenticatedDatabaseE2E(t *testing.T) {
  conn,err:=pgx.Connect(ctx,url);if err!=nil {t.Fatal(err)};defer conn.Close(ctx)
  _,err=conn.Exec(ctx,`CREATE TABLE IF NOT EXISTS teams (
  id integer PRIMARY KEY, verification_status text, expiry_date timestamptz,
- football_division text, age_category text
+ football_division text, age_category text, category text
  )`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`CREATE TABLE IF NOT EXISTS match_requests (
  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -35,11 +35,11 @@ func TestMatchRequestAuthenticatedDatabaseE2E(t *testing.T) {
  )`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`TRUNCATE TABLE match_requests, teams RESTART IDENTITY`);if err!=nil {t.Fatal(err)}
  _,err=conn.Exec(ctx,`INSERT INTO teams VALUES
- (101,'VERIFIED',now()+interval '30 days','MENS','U17'),
- (102,'VERIFIED',now()+interval '30 days','MENS','U17'),
- (103,'VERIFIED',now()+interval '30 days','WOMENS','U17'),
- (104,'VERIFIED',now()+interval '30 days','MENS','SENIOR'),
- (105,'PENDING',NULL,'MENS','U17')`);if err!=nil {t.Fatal(err)}
+ (101,'VERIFIED',now()+interval '30 days','MENS','U17','Football Club'),
+ (102,'VERIFIED',now()+interval '30 days','MENS','U17','Football Club'),
+ (103,'VERIFIED',now()+interval '30 days','WOMENS','U17','Football Club'),
+ (104,'VERIFIED',now()+interval '30 days','MENS','SENIOR','Football Club'),
+ (105,'PENDING',NULL,'MENS','U17','Football Club')`);if err!=nil {t.Fatal(err)}
  token:=func(id int)string{t.Helper();v,e:=auth.GenerateToken(id);if e!=nil{t.Fatal(e)};return v}
  send:=func(id int,handler http.HandlerFunc,body string)int{
   t.Helper()
