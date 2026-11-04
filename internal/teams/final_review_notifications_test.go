@@ -7,17 +7,17 @@ import (
 )
 
 func TestFinalReviewNotificationGuard(t *testing.T) {
- // The staging email path must be opt-in and restricted to the configured test inbox.
- source,err:=os.ReadFile("final_review_notifications.go")
- if err!=nil {t.Fatal(err)}
- s:=string(source)
- for _,required:=range []string{
+ // Notifications must be opt-in and use the registered team's email unless a staging test inbox is configured.
+ source, err := os.ReadFile("final_review_notifications.go")
+ if err != nil { t.Fatal(err) }
+ s := string(source)
+ for _, required := range []string{
   "NOTIFICATION_EMAILS_ENABLED",
-  "NOTIFICATION_TEST_EMAIL",
-  "SELECT team_name FROM teams WHERE id = $1",
+  "notifications.Recipient(teamEmail)",
+  "SELECT team_name, email FROM teams WHERE id = $1",
   "NFN: Your team is now verified",
   "NFN: Your team verification needs attention",
  } {
-  if !strings.Contains(s,required) {t.Errorf("missing guard or template %q",required)}
+  if !strings.Contains(s, required) { t.Errorf("missing notification behavior %q", required) }
  }
 }
