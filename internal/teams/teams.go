@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+ "log"
+ "os"
 	"strconv"
 	"strings"
 	"time"
 
 	"football-team-network/internal/auth"
 	"football-team-network/internal/database"
+ "football-team-network/internal/notifications"
 )
 
 type Team struct {
@@ -101,10 +104,10 @@ func GetTeams(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if category != "" {
-		if category != "Football Club" && category != "Football Academy" {
+		if category != "Football Club" && category != "Football Academy" && category != "Old Boys" {
 			http.Error(
 				w,
-				"Category must be Football Academy or Football Club",
+				"Category must be Football Academy, Football Club, or Old Boys",
 				http.StatusBadRequest,
 			)
 			return
@@ -210,16 +213,17 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if team.Category != "Football Academy" && team.Category != "Football Club" {
+	if team.Category != "Football Academy" && team.Category != "Football Club" && team.Category != "Old Boys" {
 		http.Error(
 			w,
-			"Category must be Football Academy or Football Club",
+			"Category must be Football Academy, Football Club, or Old Boys",
 			http.StatusBadRequest,
 		)
 		return
 	}
 
 	if team.FootballDivision != "MENS" && team.FootballDivision != "WOMENS" { http.Error(w, "Invalid football division", http.StatusBadRequest); return }
+	if team.Category == "Old Boys" { team.AgeCategory = "SENIOR" } // Internal compatibility value; no age limit for Old Boys.
 	if team.AgeCategory != "U13" && team.AgeCategory != "U15" && team.AgeCategory != "U17" && team.AgeCategory != "U20" && team.AgeCategory != "SENIOR" { http.Error(w, "Invalid age category", http.StatusBadRequest); return }
 	if team.ContactName == "" {
 		http.Error(w, "Contact name is required", http.StatusBadRequest)
@@ -367,6 +371,19 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+ // Email delivery is best-effort and never blocks successful registration.
+ if strings.EqualFold(os.Getenv("NOTIFICATION_EMAILS_ENABLED"), "true") {
+  recipient := strings.TrimSpace(team.Email)
+  recipient = notifications.Recipient(recipient)
+  if recipient != "" {
+   go func(to,name string) {
+    ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+    body:="Welcome to Naija Football Network!\n\nYour team "+name+" has been registered successfully. Sign in to your dashboard to upload your verification documents.\n\nNaija Football Network"
+    if err:=notifications.FromEnv().Send(ctx,to,"Welcome to Naija Football Network",body);err!=nil {log.Printf("registration notification failed: %v",err)} else {log.Printf("registration notification sent successfully")}
+   }(recipient,team.TeamName)
+  }
+ }
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
@@ -470,6 +487,7 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyFinalReview(r.Context(), conn, request.TeamID, "VERIFIED", "")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
@@ -567,6 +585,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyFinalReview(r.Context(), conn, request.TeamID, "REJECTED", request.Reason)
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{

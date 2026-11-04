@@ -186,7 +186,12 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		AND sender.football_division IS NOT NULL
 		AND sender.age_category IS NOT NULL
 		AND sender.football_division = receiver.football_division
-		AND sender.age_category = receiver.age_category
+				AND (
+			(sender.category = 'Old Boys' AND receiver.category = 'Old Boys')
+			OR (sender.category = 'Old Boys' AND receiver.category <> 'Old Boys' AND receiver.age_category = 'SENIOR')
+			OR (receiver.category = 'Old Boys' AND sender.category <> 'Old Boys' AND sender.age_category = 'SENIOR')
+			OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys' AND sender.age_category = receiver.age_category)
+		)
 	)`, senderTeamID, request.ReceiverTeamID).Scan(&compatible)
 	if err != nil {
 		http.Error(w, "Failed to check football categories", http.StatusInternalServerError)
@@ -198,7 +203,8 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save match request
-	_, err = conn.Exec(
+	var newMatchID int64
+	err = conn.QueryRow(
 		r.Context(),
 		`INSERT INTO match_requests (
 			sender_team_id,
@@ -210,7 +216,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 			message,
 			status
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING') RETURNING id`,
 		senderTeamID,
 		request.ReceiverTeamID,
 		matchDate,
@@ -218,7 +224,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		request.VenueLatitude,
 		request.VenueLongitude,
 		request.Message,
-	)
+	).Scan(&newMatchID)
 
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -239,6 +245,7 @@ func CreateMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, newMatchID, "REQUESTED")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
@@ -335,7 +342,12 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 			AND sender.football_division IS NOT NULL
 			AND sender.age_category IS NOT NULL
 			AND sender.football_division = receiver.football_division
-			AND sender.age_category = receiver.age_category
+						AND (
+			(sender.category = 'Old Boys' AND receiver.category = 'Old Boys')
+			OR (sender.category = 'Old Boys' AND receiver.category <> 'Old Boys' AND receiver.age_category = 'SENIOR')
+			OR (receiver.category = 'Old Boys' AND sender.category <> 'Old Boys' AND sender.age_category = 'SENIOR')
+			OR (sender.category <> 'Old Boys' AND receiver.category <> 'Old Boys' AND sender.age_category = receiver.age_category)
+		)
 			AND sender.verification_status = 'VERIFIED'
 			AND receiver.verification_status = 'VERIFIED'
 			AND sender.expiry_date > NOW()
@@ -363,6 +375,7 @@ func AcceptMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, int64(request.MatchRequestID), "ACCEPTED")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
@@ -473,6 +486,7 @@ func DeclineMatchRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyMatchEvent(r.Context(), conn, int64(request.MatchRequestID), "DECLINED")
 	w.Header().Set("Content-Type", "application/json")
 
 	json.NewEncoder(w).Encode(map[string]string{
