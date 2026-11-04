@@ -303,6 +303,7 @@ func VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notifyPaymentSuccess(r.Context(), conn, request.Reference)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message": "Payment verified successfully"})
 }
@@ -348,11 +349,12 @@ func PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close(context.Background())
-	_, err = conn.Exec(r.Context(), `UPDATE payments SET status = 'SUCCESS', paid_at = COALESCE(paid_at, NOW()) WHERE payment_reference = $1 AND amount = $2 AND currency = $3 AND status IN ('PENDING', 'SUCCESS')`, event.Data.Reference, 5000, "NGN")
+	result, err := conn.Exec(r.Context(), `UPDATE payments SET status = 'SUCCESS', paid_at = COALESCE(paid_at, NOW()) WHERE payment_reference = $1 AND amount = $2 AND currency = $3 AND status = 'PENDING'`, event.Data.Reference, 5000, "NGN")
 	if err != nil {
 		http.Error(w, "Failed to update payment", http.StatusInternalServerError)
 		return
 	}
+	if result.RowsAffected() > 0 { notifyPaymentSuccess(r.Context(), conn, event.Data.Reference) }
 	w.WriteHeader(http.StatusOK)
 }
 

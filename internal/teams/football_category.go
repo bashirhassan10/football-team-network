@@ -21,11 +21,11 @@ func FootballCategory(w http.ResponseWriter, r *http.Request) {
  defer db.Close(context.Background())
  switch r.Method {
  case http.MethodGet:
-  var division, age string
-  err = db.QueryRow(r.Context(),`SELECT COALESCE(football_division,''), COALESCE(age_category,'') FROM teams WHERE id=$1`,id).Scan(&division,&age)
+  var division, age, category string
+  err = db.QueryRow(r.Context(),`SELECT COALESCE(football_division,''), COALESCE(age_category,''), category FROM teams WHERE id=$1`,id).Scan(&division,&age,&category)
   if err != nil {http.Error(w,"Team not found",http.StatusNotFound);return}
   w.Header().Set("Content-Type","application/json")
-  _ = json.NewEncoder(w).Encode(map[string]any{"football_division":division,"age_category":age,"complete":division!="" && age!=""})
+  _ = json.NewEncoder(w).Encode(map[string]any{"football_division":division,"age_category":age,"category":category,"complete":division!="" && age!=""})
  case http.MethodPost:
   var req struct {Division string `json:"football_division"`; Age string `json:"age_category"`}
   r.Body = http.MaxBytesReader(w,r.Body,2048)
@@ -35,6 +35,9 @@ func FootballCategory(w http.ResponseWriter, r *http.Request) {
   req.Division=strings.ToUpper(strings.TrimSpace(req.Division))
   req.Age=strings.ToUpper(strings.TrimSpace(req.Age))
   if req.Division!="MENS" && req.Division!="WOMENS" {http.Error(w,"Invalid division",http.StatusBadRequest);return}
+  var teamCategory string
+  if err:=db.QueryRow(r.Context(),`SELECT category FROM teams WHERE id=$1`,id).Scan(&teamCategory);err!=nil {http.Error(w,"Team not found",http.StatusNotFound);return}
+  if teamCategory=="Old Boys" {req.Age="SENIOR"}
   if req.Age!="U13" && req.Age!="U15" && req.Age!="U17" && req.Age!="U20" && req.Age!="SENIOR" {http.Error(w,"Invalid age category",http.StatusBadRequest);return}
   tag,err:=db.Exec(r.Context(),`UPDATE teams SET football_division=$1, age_category=$2 WHERE id=$3 AND football_division IS NULL AND age_category IS NULL`,req.Division,req.Age,id)
   if err!=nil {http.Error(w,"Unable to save football category",http.StatusInternalServerError);return}
