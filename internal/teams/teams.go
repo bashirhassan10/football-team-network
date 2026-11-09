@@ -203,7 +203,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	team.TeamName = strings.TrimSpace(team.TeamName)
 	team.ContactName = strings.TrimSpace(team.ContactName)
 	team.Phone = strings.TrimSpace(team.Phone)
-	team.Email = strings.TrimSpace(team.Email)
+	team.Email = strings.ToLower(strings.TrimSpace(team.Email))
 	team.PitchAddress = strings.TrimSpace(team.PitchAddress)
 	team.FootballDivision = strings.ToUpper(strings.TrimSpace(team.FootballDivision))
 	team.AgeCategory = strings.ToUpper(strings.TrimSpace(team.AgeCategory))
@@ -363,6 +363,12 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if err != nil {
+		// The database unique email index is the final guard against concurrent
+		// registrations racing past the application-level existence check.
+		if strings.Contains(strings.ToLower(err.Error()), "teams_email_lower_unique") {
+			http.Error(w, "An account with this email already exists", http.StatusConflict)
+			return
+		}
 		http.Error(
 			w,
 			"Failed to create team",
