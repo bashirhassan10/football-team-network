@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"fmt"
 	"net/http"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 )
 
 // DocumentStorage hides the physical storage implementation from HTTP handlers.
@@ -141,6 +143,12 @@ func (s *SupabaseStorage) Get(ctx context.Context, storageKey string) ([]byte, e
 		Key:    aws.String(storageKey),
 	})
 	if err != nil {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) {
+			log.Printf("verification storage read failed: provider=supabase error_code=%q error_type=%T", apiErr.ErrorCode(), err)
+		} else {
+			log.Printf("verification storage read failed: provider=supabase error_type=%T", err)
+		}
 		return nil, errors.New("failed to retrieve verification document")
 	}
 	defer output.Body.Close()
