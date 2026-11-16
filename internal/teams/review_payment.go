@@ -73,10 +73,10 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 			SELECT DISTINCT ON (document_type) document_type, status
 			FROM verification_documents
 			WHERE team_id = $1
-			  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+			  AND document_type IN ('REGISTRATION', 'COACH_LETTER')
 			ORDER BY document_type, uploaded_at DESC, id DESC
 		)
-		SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED')
+		SELECT COUNT(*) = 2 AND BOOL_AND(status = 'APPROVED')
 		FROM latest`,
 		request.TeamID,
 	).Scan(&approvedRequiredDocuments)
@@ -85,7 +85,7 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !approvedRequiredDocuments {
-		http.Error(w, "REGISTRATION, TEAM_ID and OWNER_ID documents must all be approved before review submission", http.StatusBadRequest)
+		http.Error(w, "Registration evidence and coach appointment letter must both be approved before review submission", http.StatusBadRequest)
 		return
 	}
 
