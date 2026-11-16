@@ -596,7 +596,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 func HandleTeams(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		GetTeams(w, r)
+		auth.Middleware(GetTeams)(w, r)
 
 	case http.MethodPost:
 		CreateTeam(w, r)
