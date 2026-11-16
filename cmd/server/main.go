@@ -114,7 +114,7 @@ func main() {
 	http.HandleFunc("/api/states/", states.GetLGAs)
 
 	http.HandleFunc("/api/teams", teams.HandleTeams)
-	http.HandleFunc("/api/teams/", teams.GetPublicTeamProfile)
+	http.HandleFunc("/api/teams/", auth.Middleware(teams.GetPublicTeamProfile))
 
 	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
 	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
