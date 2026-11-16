@@ -16,6 +16,7 @@ import (
 )
 
 type Team struct {
+	PrivacyPolicyAccepted bool `json:"privacy_policy_accepted"`
 	ID                 int        `json:"id"`
 	TeamName           string     `json:"team_name"`
 	Category           string     `json:"category"`
@@ -200,6 +201,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !team.PrivacyPolicyAccepted { http.Error(w, "Privacy Policy acceptance is required", http.StatusBadRequest); return }
 	team.TeamName = strings.TrimSpace(team.TeamName)
 	team.ContactName = strings.TrimSpace(team.ContactName)
 	team.Phone = strings.TrimSpace(team.Phone)
