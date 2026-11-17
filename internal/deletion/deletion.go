@@ -77,3 +77,39 @@ func VerifyOwnership(w http.ResponseWriter,r *http.Request){
  if tag.RowsAffected()==0 {jsonReply(w,403,map[string]string{"error":"Request not eligible or account identity does not match"});return}
  jsonReply(w,200,map[string]string{"message":"Account ownership confirmed by authenticated team session. No data was deleted."})
 }
+
+type impactItem struct {Table string `json:"table"`;Count int64 `json:"count"`}
+func Impact(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodGet {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
+ id,err:=strconv.ParseInt(r.URL.Query().Get("id"),10,64);if err!=nil||id<1 {jsonReply(w,400,map[string]string{"error":"Invalid request ID"});return}
+ ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
+ conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
+ var teamID int64;var verified bool;var status string
+ err=conn.QueryRow(ctx,`SELECT coalesce(team_id,0),ownership_verified,status FROM account_deletion_requests WHERE id=$1`,id).Scan(&teamID,&verified,&status)
+ if err!=nil {jsonReply(w,404,map[string]string{"error":"Request not found"});return}
+ if teamID==0 {jsonReply(w,409,map[string]string{"error":"Request has no linked team; manual review required"});return}
+ tables:=[]struct{table,column string}{
+ {"match_requests","sender_team_id"},{"match_requests","receiver_team_id"},{"match_messages","sender_team_id"},{"match_chat_reads","team_id"},{"match_result_submissions","team_id"},{"match_team_completions","team_id"},{"payments","team_id"},{"squad_players","team_id"},{"team_logos","team_id"},{"verification_documents","team_id"},
+ }
+ out:=[]impactItem{}
+ for _,t:=range tables{
+ var count int64
+ // All identifiers are static, never user input.
+ err=conn.QueryRow(ctx,"SELECT count(*) FROM "+t.table+" WHERE "+t.column+"=$1",teamID).Scan(&count)
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect dependencies"});return}
+ out=append(out,impactItem{Table:t.table+"."+t.column,Count:count})
+ }
+ jsonReply(w,200,map[string]any{"request_id":id,"team_id":teamID,"ownership_verified":verified,"status":status,"dependencies":out,"warning":"Preview only. Payments and shared match history require retention/anonymization decisions; no deletion performed."})
+}
+func Approve(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
+ r.Body=http.MaxBytesReader(w,r.Body,4096)
+ var b struct{ID int64 `json:"id"`;Confirmation string `json:"confirmation"`;Note string `json:"note"`}
+ if json.NewDecoder(r.Body).Decode(&b)!=nil||b.ID<1||b.Confirmation!="APPROVE REVIEW ONLY"||len(strings.TrimSpace(b.Note))<20||len(b.Note)>1000 {jsonReply(w,400,map[string]string{"error":"Explicit approval confirmation and review note (20-1000 characters) required"});return}
+ ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
+ conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests SET status='APPROVED_FOR_DELETION',approved_at=NOW(),approval_note=$2,updated_at=NOW() WHERE id=$1 AND ownership_verified=TRUE AND team_id IS NOT NULL AND status='UNDER_REVIEW'`,b.ID,strings.TrimSpace(b.Note))
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to approve request"});return}
+ if tag.RowsAffected()==0 {jsonReply(w,409,map[string]string{"error":"Only verified requests under review can be approved"});return}
+ jsonReply(w,200,map[string]string{"message":"Review approved. No account data was deleted. Deletion execution is disabled pending retention and security review."})
+}
