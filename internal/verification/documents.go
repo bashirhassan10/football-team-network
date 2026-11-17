@@ -25,6 +25,7 @@ var allowedContentTypes = map[string]string{
 var allowedDocumentTypes = map[string]bool{
 	"REGISTRATION": true,
 	"TEAM_ID":      true,
+	"COACH_LETTER": true,
 	"OWNER_ID":     true,
 	"OTHER":        true,
 }
