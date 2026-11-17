@@ -5,6 +5,7 @@ import (
  "encoding/json"
  "net/http"
  "net/mail"
+ "strconv"
  "strings"
  "time"
 
@@ -54,4 +55,23 @@ func Update(w http.ResponseWriter,r *http.Request){
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to update request"});return}
  if tag.RowsAffected()==0 {jsonReply(w,404,map[string]string{"error":"Request not found or already completed"});return}
  jsonReply(w,200,map[string]string{"message":"Status saved"})
+}
+
+ // VerifyOwnership requires an authenticated team session and matching registered team identity.
+ // It does not delete data or authorize irreversible deletion.
+func VerifyOwnership(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
+ teamID,err:=strconv.Atoi(r.Context().Value("team_id").(string))
+ if err!=nil||teamID<1 {jsonReply(w,401,map[string]string{"error":"Invalid team session"});return}
+ r.Body=http.MaxBytesReader(w,r.Body,2048)
+ var b struct{ RequestID int64 `json:"request_id"` }
+ if json.NewDecoder(r.Body).Decode(&b)!=nil||b.RequestID<1 {jsonReply(w,400,map[string]string{"error":"Invalid request"});return}
+ ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
+ conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, status='AWAITING_VERIFICATION', updated_at=NOW()
+ FROM teams t WHERE d.id=$1 AND t.id=$2 AND d.team_id=t.id AND lower(trim(d.requester_email))=lower(trim(t.email))
+ AND lower(trim(d.team_name))=lower(trim(t.team_name)) AND d.status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION')`,b.RequestID,teamID)
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to verify ownership"});return}
+ if tag.RowsAffected()==0 {jsonReply(w,403,map[string]string{"error":"Request not eligible or account identity does not match"});return}
+ jsonReply(w,200,map[string]string{"message":"Account ownership confirmed by authenticated team session. No data was deleted."})
 }
