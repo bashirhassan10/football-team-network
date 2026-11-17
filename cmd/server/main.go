@@ -12,6 +12,7 @@ import (
 	"football-team-network/internal/chat"
 	"football-team-network/internal/config"
 	"football-team-network/internal/database"
+	"football-team-network/internal/deletion"
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
@@ -109,6 +110,10 @@ func main() {
 	http.HandleFunc("/", homeHandler)
 	http.HandleFunc("/health", healthHandler)
 	http.HandleFunc("/ready", readyHandler)
+
+	http.HandleFunc("/api/account-deletion/requests", deletion.Submit)
+	http.HandleFunc("/api/admin/account-deletion/requests", admin.Auth(deletion.List))
+	http.HandleFunc("/api/admin/account-deletion/requests/update", admin.Auth(deletion.Update))
 
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
