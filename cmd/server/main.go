@@ -115,6 +115,8 @@ func main() {
 	http.HandleFunc("/api/account-deletion/verify-ownership", auth.Middleware(deletion.VerifyOwnership))
 	http.HandleFunc("/api/admin/account-deletion/requests", admin.Auth(deletion.List))
 	http.HandleFunc("/api/admin/account-deletion/requests/update", admin.Auth(deletion.Update))
+	http.HandleFunc("/api/admin/account-deletion/impact", admin.Auth(deletion.Impact))
+	http.HandleFunc("/api/admin/account-deletion/approve", admin.Auth(deletion.Approve))
 
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
