@@ -61,14 +61,16 @@ func Update(w http.ResponseWriter,r *http.Request){
  // It does not delete data or authorize irreversible deletion.
 func VerifyOwnership(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
- teamID,err:=strconv.Atoi(r.Context().Value("team_id").(string))
+ teamIDStr,ok:=r.Context().Value("team_id").(string)
+ if !ok {jsonReply(w,401,map[string]string{"error":"Invalid team session"});return}
+ teamID,err:=strconv.Atoi(teamIDStr)
  if err!=nil||teamID<1 {jsonReply(w,401,map[string]string{"error":"Invalid team session"});return}
  r.Body=http.MaxBytesReader(w,r.Body,2048)
  var b struct{ RequestID int64 `json:"request_id"` }
  if json.NewDecoder(r.Body).Decode(&b)!=nil||b.RequestID<1 {jsonReply(w,400,map[string]string{"error":"Invalid request"});return}
  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
  conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
- tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, status='AWAITING_VERIFICATION', updated_at=NOW()
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, status='UNDER_REVIEW', updated_at=NOW()
  FROM teams t WHERE d.id=$1 AND t.id=$2 AND d.team_id=t.id AND lower(trim(d.requester_email))=lower(trim(t.email))
  AND lower(trim(d.team_name))=lower(trim(t.team_name)) AND d.status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION')`,b.RequestID,teamID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to verify ownership"});return}
