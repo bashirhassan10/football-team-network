@@ -16,6 +16,7 @@ import (
 )
 
 type Team struct {
+	PrivacyPolicyAccepted bool `json:"privacy_policy_accepted"`
 	ID                 int        `json:"id"`
 	TeamName           string     `json:"team_name"`
 	Category           string     `json:"category"`
@@ -200,6 +201,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !team.PrivacyPolicyAccepted { http.Error(w, "Privacy Policy acceptance is required", http.StatusBadRequest); return }
 	team.TeamName = strings.TrimSpace(team.TeamName)
 	team.ContactName = strings.TrimSpace(team.ContactName)
 	team.Phone = strings.TrimSpace(team.Phone)
@@ -457,12 +459,12 @@ func ApproveTeam(w http.ResponseWriter, r *http.Request) {
 			  AND p.review_consumed_at IS NOT NULL
 		)
 		AND (
-			SELECT COUNT(*) = 3 AND BOOL_AND(latest.status = 'APPROVED')
+			SELECT COUNT(*) = 2 AND BOOL_AND(latest.status = 'APPROVED')
 			FROM (
 				SELECT DISTINCT ON (document_type) document_type, status
 				FROM verification_documents
 				WHERE team_id = $1
-				AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+				AND document_type IN ('REGISTRATION', 'COACH_LETTER')
 				ORDER BY document_type, uploaded_at DESC, id DESC
 			) AS latest
 		)`,
@@ -596,7 +598,7 @@ func RejectTeam(w http.ResponseWriter, r *http.Request) {
 func HandleTeams(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		GetTeams(w, r)
+		auth.Middleware(GetTeams)(w, r)
 
 	case http.MethodPost:
 		CreateTeam(w, r)
