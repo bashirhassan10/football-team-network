@@ -113,16 +113,16 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		SELECT DISTINCT ON (document_type) document_type, status
 		FROM verification_documents
 		WHERE team_id = $1
-		  AND document_type IN ('REGISTRATION', 'TEAM_ID', 'OWNER_ID')
+		  AND document_type IN ('REGISTRATION', 'COACH_LETTER')
 		ORDER BY document_type, uploaded_at DESC, id DESC
 	)
-	SELECT COUNT(*) = 3 AND BOOL_AND(status = 'APPROVED') FROM latest`, request.TeamID).Scan(&approvedRequiredDocuments)
+	SELECT COUNT(*) = 2 AND BOOL_AND(status = 'APPROVED') FROM latest`, request.TeamID).Scan(&approvedRequiredDocuments)
 	if err != nil {
 		http.Error(w, "Failed to check verification documents", http.StatusInternalServerError)
 		return
 	}
 	if !approvedRequiredDocuments {
-		http.Error(w, "All three verification documents must be approved before payment", http.StatusBadRequest)
+		http.Error(w, "Both required verification documents must be approved before payment", http.StatusBadRequest)
 		return
 	}
 
