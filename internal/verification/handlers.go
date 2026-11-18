@@ -465,6 +465,21 @@ func GetTeamVerificationStatus(w http.ResponseWriter, r *http.Request) {
 		response.OverallStatus = "APPROVED"
 	}
 
+	// Document review is not the same as team verification. Match requests
+	// authorize against teams.verification_status, so the status endpoint must
+	// never describe a team as APPROVED until its team record is VERIFIED.
+	if response.OverallStatus == "APPROVED" {
+		var teamStatus string
+		err := conn.QueryRow(r.Context(), "SELECT verification_status FROM teams WHERE id = $1", teamID).Scan(&teamStatus)
+		if err != nil {
+			http.Error(w, "Failed to load team verification status", http.StatusInternalServerError)
+			return
+		}
+		if teamStatus != "VERIFIED" {
+			response.OverallStatus = teamStatus
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
 }
