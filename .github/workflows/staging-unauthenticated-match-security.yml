@@ -1,0 +1,41 @@
+name: Staging Unauthenticated Match API Security
+on:
+  push:
+    branches:
+      - test/staging-registration-login-regression
+    paths:
+      - .github/workflows/staging-unauthenticated-match-security.yml
+  workflow_dispatch:
+jobs:
+  unauthorized-match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Confirm unauthenticated match creation is rejected
+        env:
+          STAGING_API: https://football-team-network-staging.onrender.com
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          base = os.environ["STAGING_API"].rstrip("/")
+          payload = json.dumps({
+              "receiver_team_id": 2,
+              "match_date": "2026-11-10T16:00:00Z",
+              "location": "Kano Test Pitch"
+          }).encode()
+          request = urllib.request.Request(
+              base + "/api/matches",
+              data=payload, method="POST",
+              headers={"Content-Type": "application/json"})
+          try:
+              with urllib.request.urlopen(request, timeout=90) as response:
+                  status = response.status
+                  body = response.read(500).decode(errors="replace")
+          except urllib.error.HTTPError as exc:
+              status = exc.code
+              body = exc.read(500).decode(errors="replace")
+          print("HTTP status:", status)
+          print("Response:", body)
+          assert status == 401, f"Expected 401 Unauthorized; got {status}"
+          print("PASS: Staging rejected unauthenticated match creation")
+          PY
