@@ -81,7 +81,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
 
-	rows, err := conn.Query(r.Context(), `SELECT id, team_name, password_hash FROM teams WHERE LOWER(email) = LOWER($1) ORDER BY created_at ASC, id ASC`, request.Email)
+	rows, err := conn.Query(r.Context(), `SELECT id, team_name, password_hash FROM teams WHERE LOWER(email) = LOWER($1) AND deletion_pending_at IS NULL ORDER BY created_at ASC, id ASC`, request.Email)
 	if err != nil { http.Error(w, "Invalid email or password", http.StatusUnauthorized); return }
 	defer rows.Close()
 
@@ -123,13 +123,13 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	var email string
 	var matchingAccounts int
 	var oldHash string
-	err = conn.QueryRow(r.Context(), `SELECT COUNT(*) FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&matchingAccounts)
+	err = conn.QueryRow(r.Context(), `SELECT COUNT(*) FROM teams WHERE LOWER(TRIM(email))=LOWER($1) AND deletion_pending_at IS NULL`, request.Email).Scan(&matchingAccounts)
 	if err != nil || matchingAccounts != 1 {
 		if err != nil { log.Printf("password reset: account count query failed: %v", err) } else if matchingAccounts > 1 { log.Printf("password reset: ambiguous email address (%d accounts); manual ownership resolution required", matchingAccounts) }
 		generic()
 		return
 	}
-	err = conn.QueryRow(r.Context(), `SELECT id, email, password_hash FROM teams WHERE LOWER(TRIM(email))=LOWER($1)`, request.Email).Scan(&teamID, &email, &oldHash)
+	err = conn.QueryRow(r.Context(), `SELECT id, email, password_hash FROM teams WHERE LOWER(TRIM(email))=LOWER($1) AND deletion_pending_at IS NULL`, request.Email).Scan(&teamID, &email, &oldHash)
 	if err != nil { log.Printf("password reset: account lookup did not produce a reset target: %v", err); generic(); return }
 	log.Printf("password reset: reset target found (team_id=%d)", teamID)
 
@@ -222,12 +222,12 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
 	var existingHash string
- err = conn.QueryRow(r.Context(), `SELECT password_hash FROM teams WHERE id=$1 AND LOWER(email)=LOWER($2)`, int(idFloat), claims["email"]).Scan(&existingHash)
+ err = conn.QueryRow(r.Context(), `SELECT password_hash FROM teams WHERE id=$1 AND LOWER(email)=LOWER($2) AND deletion_pending_at IS NULL`, int(idFloat), claims["email"]).Scan(&existingHash)
  if err != nil { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
  currentFingerprint := sha256.Sum256([]byte(existingHash))
  expectedFingerprint, decodeErr := hex.DecodeString(fingerprintClaim)
  if decodeErr != nil || subtle.ConstantTimeCompare(currentFingerprint[:], expectedFingerprint) != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
- result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND password_hash=$4`, hash, int(idFloat), claims["email"], existingHash)
+ result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND password_hash=$4 AND deletion_pending_at IS NULL`, hash, int(idFloat), claims["email"], existingHash)
  if err != nil { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
  if result.RowsAffected() != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
 	w.Header().Set("Content-Type", "application/json")
@@ -314,6 +314,24 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		teamID := int(teamIDFloat)
+
+        // Check current account state for every authenticated request.
+        // A valid previously issued JWT must not bypass deactivation.
+        dbCtx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+        conn, dbErr := database.ConnectContext(dbCtx)
+        if dbErr != nil {
+            cancel()
+            http.Error(w, "Authentication service unavailable", http.StatusServiceUnavailable)
+            return
+        }
+        var active bool
+        dbErr = conn.QueryRow(dbCtx, `SELECT deletion_pending_at IS NULL FROM teams WHERE id=$1`, teamID).Scan(&active)
+        conn.Close(context.Background())
+        cancel()
+        if dbErr != nil || !active {
+            http.Error(w, "Account unavailable", http.StatusUnauthorized)
+            return
+        }
 
 		ctx := context.WithValue(
 			r.Context(),
