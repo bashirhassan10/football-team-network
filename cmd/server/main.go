@@ -12,6 +12,7 @@ import (
 	"football-team-network/internal/chat"
 	"football-team-network/internal/config"
 	"football-team-network/internal/database"
+	"football-team-network/internal/deletion"
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
@@ -110,11 +111,20 @@ func main() {
 	http.HandleFunc("/health", healthHandler)
 	http.HandleFunc("/ready", readyHandler)
 
+	http.HandleFunc("/api/account-deletion/requests", deletion.Submit)
+	http.HandleFunc("/api/account-deletion/verify-ownership", auth.Middleware(deletion.VerifyOwnership))
+	http.HandleFunc("/api/admin/account-deletion/requests", admin.Auth(deletion.List))
+	http.HandleFunc("/api/admin/account-deletion/requests/update", admin.Auth(deletion.Update))
+	http.HandleFunc("/api/admin/account-deletion/impact", admin.Auth(deletion.Impact))
+	http.HandleFunc("/api/admin/account-deletion/approve", admin.Auth(deletion.Approve))
+	http.HandleFunc("/api/admin/account-deletion/prepare-deactivation", admin.Auth(deletion.PrepareDeactivation))
+	http.HandleFunc("/api/admin/account-deletion/execute", admin.Auth(deletion.ExecuteDeletion))
+
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
 
 	http.HandleFunc("/api/teams", teams.HandleTeams)
-	http.HandleFunc("/api/teams/", teams.GetPublicTeamProfile)
+	http.HandleFunc("/api/teams/", auth.Middleware(teams.GetPublicTeamProfile))
 
 	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
 	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
