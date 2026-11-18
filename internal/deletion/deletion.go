@@ -10,6 +10,7 @@ import (
  "time"
 
  "football-team-network/internal/database"
+ "football-team-network/internal/verification"
 )
 
 type requestBody struct { TeamName string `json:"team_name"`; Email string `json:"email"`; Reason string `json:"reason"`; Website string `json:"website"` }
@@ -141,4 +142,57 @@ func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record audit"});return}
  if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit deactivation"});return}
  jsonReply(w,200,map[string]any{"message":"Team access deactivated; no account records deleted.","request_id":b.ID,"team_id":teamID})
+}
+
+// ExecuteDeletion removes private team data while retaining the team row and
+// payment/match foreign keys. External document objects are removed first;
+// failures are fail-closed and the request remains retryable.
+func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
+ r.Body=http.MaxBytesReader(w,r.Body,2048)
+ var b struct{ID int64 `json:"id"`;Confirmation string `json:"confirmation"`}
+ if json.NewDecoder(r.Body).Decode(&b)!=nil||b.ID<1||b.Confirmation!="ERASE PRIVATE TEAM DATA" {jsonReply(w,400,map[string]string{"error":"Explicit deletion confirmation required"});return}
+ ctx,cancel:=context.WithTimeout(r.Context(),45*time.Second);defer cancel()
+ conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Database unavailable"});return};defer conn.Close(context.Background())
+ var teamID int64
+ err=conn.QueryRow(ctx,`SELECT d.team_id FROM account_deletion_requests d JOIN teams t ON t.id=d.team_id
+ WHERE d.id=$1 AND d.ownership_verified AND d.status='APPROVED_FOR_DELETION'
+ AND t.deletion_pending_at IS NOT NULL AND d.approved_at IS NOT NULL`,b.ID).Scan(&teamID)
+ if err!=nil {jsonReply(w,409,map[string]string{"error":"Request is not eligible for execution"});return}
+ rows,err:=conn.Query(ctx,`SELECT storage_key FROM verification_documents WHERE team_id=$1`,teamID)
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect document storage"});return}
+ keys:=[]string{}
+ for rows.Next(){var k string;if rows.Scan(&k)!=nil {rows.Close();jsonReply(w,503,map[string]string{"error":"Unable to inspect document keys"});return};keys=append(keys,k)}
+ scanErr:=rows.Err();rows.Close()
+ if scanErr!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect document keys"});return}
+ if len(keys)>0 {
+  storage,err:=verification.NewStorageFromEnv()
+  if err!=nil {jsonReply(w,503,map[string]string{"error":"Document storage unavailable"});return}
+  for _,key:=range keys {
+   if err=storage.Delete(ctx,key);err!=nil {jsonReply(w,503,map[string]string{"error":"Document cleanup failed; retry required"});return}
+  }
+ }
+ tx,err:=conn.Begin(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to start cleanup"});return}
+ defer tx.Rollback(context.Background())
+ var status string
+ err=tx.QueryRow(ctx,`SELECT status FROM account_deletion_requests WHERE id=$1 AND team_id=$2 FOR UPDATE`,b.ID,teamID).Scan(&status)
+ if err!=nil||status!="APPROVED_FOR_DELETION" {jsonReply(w,409,map[string]string{"error":"Request changed during cleanup"});return}
+ // Retain payment records and match associations; redact sender-authored chat
+ // and personal venue/contact details without changing other teams' messages.
+ for _,q:=range []string{
+  `DELETE FROM verification_documents WHERE team_id=$1`,
+  `DELETE FROM team_logos WHERE team_id=$1`,
+  `DELETE FROM squad_players WHERE team_id=$1`,
+  `UPDATE match_messages SET message='[Removed account]' WHERE sender_team_id=$1`,
+  `UPDATE match_requests SET message=NULL,location=NULL,venue_latitude=NULL,venue_longitude=NULL WHERE sender_team_id=$1`,
+  `UPDATE teams SET team_name='Deleted team #'||id::text,contact_name='Deleted',email='deleted-team-'||id::text||'@invalid.example',phone='',password_hash='ACCOUNT_DELETED',pitch_address=NULL,pitch_name=NULL,pitch_latitude=NULL,pitch_longitude=NULL,rejection_reason=NULL WHERE id=$1 AND deletion_pending_at IS NOT NULL`,
+ }{
+  if _,err=tx.Exec(ctx,q,teamID);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete private data cleanup"});return}
+ }
+ _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status='COMPLETED',completed_at=NOW(),updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL WHERE id=$1`,b.ID)
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete deletion request"});return}
+ _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES ($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2,'documents_removed',$3,'financial_records_retained',true))`,b.ID,teamID,len(keys))
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record deletion audit"});return}
+ if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit cleanup"});return}
+ jsonReply(w,200,map[string]any{"status":"COMPLETED","request_id":b.ID,"documents_removed":len(keys)})
 }
