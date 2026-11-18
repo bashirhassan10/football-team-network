@@ -117,6 +117,7 @@ func main() {
 	http.HandleFunc("/api/admin/account-deletion/requests/update", admin.Auth(deletion.Update))
 	http.HandleFunc("/api/admin/account-deletion/impact", admin.Auth(deletion.Impact))
 	http.HandleFunc("/api/admin/account-deletion/approve", admin.Auth(deletion.Approve))
+	http.HandleFunc("/api/admin/account-deletion/prepare-deactivation", admin.Auth(deletion.PrepareDeactivation))
 
 	http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
