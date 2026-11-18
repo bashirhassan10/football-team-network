@@ -218,3 +218,11 @@ func TestUploadDocumentRequiresAuthenticatedTeamBeforeStorageOrDatabase(t *testi
 		t.Fatalf("expected 400, got %d", rec.Code)
 	}
 }
+
+func TestValidateUploadAcceptsCoachAppointmentLetter(t *testing.T) {
+ png := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, bytes.Repeat([]byte{0}, 600)...)
+ req := multipartRequest(t, "coach-appointment.png", "COACH_LETTER", png)
+ doc, err := ValidateUpload(req)
+ if err != nil { t.Fatalf("expected coach appointment letter to be accepted, got %v", err) }
+ if doc.DocumentType != "COACH_LETTER" { t.Fatalf("unexpected document type: %s", doc.DocumentType) }
+}
