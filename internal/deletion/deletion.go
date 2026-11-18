@@ -113,3 +113,32 @@ func Approve(w http.ResponseWriter,r *http.Request){
  if tag.RowsAffected()==0 {jsonReply(w,409,map[string]string{"error":"Only verified requests under review can be approved"});return}
  jsonReply(w,200,map[string]string{"message":"Review approved. No account data was deleted. Deletion execution is disabled pending retention and security review."})
 }
+
+ 
+// PrepareDeactivation atomically marks an approved team as deletion-pending.
+// It does not erase financial records, documents, or shared match history.
+// Admins must review the impact before invoking this separately gated action.
+func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
+ r.Body=http.MaxBytesReader(w,r.Body,2048)
+ var b struct{ID int64 `json:"id"`;Confirmation string `json:"confirmation"`}
+ if json.NewDecoder(r.Body).Decode(&b)!=nil||b.ID<1||b.Confirmation!="DEACTIVATE APPROVED TEAM" {
+  jsonReply(w,400,map[string]string{"error":"Explicit deactivation confirmation required"});return
+ }
+ ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
+ conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
+ tx,err:=conn.Begin(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to begin review"});return}
+ defer tx.Rollback(context.Background())
+ var teamID int64
+ err=tx.QueryRow(ctx,`SELECT d.team_id FROM account_deletion_requests d JOIN teams t ON t.id=d.team_id
+ WHERE d.id=$1 AND d.ownership_verified=TRUE AND d.status='APPROVED_FOR_DELETION'
+ AND d.approved_at IS NOT NULL AND t.deletion_pending_at IS NULL FOR UPDATE OF d,t`,b.ID).Scan(&teamID)
+ if err!=nil {jsonReply(w,409,map[string]string{"error":"Request not eligible or team already deactivated"});return}
+ tag,err:=tx.Exec(ctx,`UPDATE teams SET deletion_pending_at=NOW() WHERE id=$1 AND deletion_pending_at IS NULL`,teamID)
+ if err!=nil||tag.RowsAffected()!=1 {jsonReply(w,503,map[string]string{"error":"Unable to deactivate team"});return}
+ _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details)
+ VALUES ($1,'DELETION_PREPARED','ADMIN',jsonb_build_object('team_id',$2,'data_deleted',false))`,b.ID,teamID)
+ if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record audit"});return}
+ if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit deactivation"});return}
+ jsonReply(w,200,map[string]any{"message":"Team access deactivated; no account records deleted.","request_id":b.ID,"team_id":teamID})
+}
