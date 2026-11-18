@@ -193,7 +193,7 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
  }
  _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status=CASE WHEN id=$2 THEN 'COMPLETED' ELSE status END,completed_at=CASE WHEN id=$2 THEN NOW() ELSE completed_at END,updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL,deletion_impact=NULL WHERE team_id=$1`,teamID,b.ID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete deletion request"});return}
- _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES ($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2,'documents_removed',$3,'financial_records_retained',true))`,b.ID,teamID,len(keys))
+ _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES ($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2::bigint,'documents_removed',$3::integer,'financial_records_retained',true))`,b.ID,teamID,len(keys))
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record deletion audit"});return}
  if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit cleanup"});return}
  jsonReply(w,200,map[string]any{"status":"COMPLETED","request_id":b.ID,"documents_removed":len(keys)})
