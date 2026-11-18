@@ -188,10 +188,10 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
   `UPDATE match_requests SET message=NULL WHERE sender_team_id=$1`,
   `UPDATE teams SET team_name='Deleted team #'||id::text,contact_name='Deleted',email='deleted-team-'||id::text||'@invalid.example',phone='',password_hash='ACCOUNT_DELETED',pitch_address='[redacted]',pitch_name=NULL,pitch_latitude=NULL,pitch_longitude=NULL,rejection_reason=NULL WHERE id=$1 AND deletion_pending_at IS NOT NULL`,
  }{
-  args:=[]any{teamID};if step==6 {args=append(args,b.ID)}
+  args:=[]any{teamID}
   if _,err=tx.Exec(ctx,q,args...);err!=nil {fmt.Printf("secure deletion request=%d team=%d statement=%d failed: %v\\n",b.ID,teamID,step,err);jsonReply(w,503,map[string]string{"error":fmt.Sprintf("Private data cleanup failed at step %d",step)});return}
  }
- _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status=CASE WHEN id=$2 THEN 'COMPLETED' ELSE status END,completed_at=CASE WHEN id=$2 THEN NOW() ELSE completed_at END,updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL,deletion_impact=NULL WHERE team_id=$1`,b.ID)
+ _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status=CASE WHEN id=$2 THEN 'COMPLETED' ELSE status END,completed_at=CASE WHEN id=$2 THEN NOW() ELSE completed_at END,updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL,deletion_impact=NULL WHERE team_id=$1`,teamID,b.ID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete deletion request"});return}
  _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES ($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2,'documents_removed',$3,'financial_records_retained',true))`,b.ID,teamID,len(keys))
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record deletion audit"});return}
