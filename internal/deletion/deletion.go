@@ -178,18 +178,18 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
  err=tx.QueryRow(ctx,`SELECT status FROM account_deletion_requests WHERE id=$1 AND team_id=$2 FOR UPDATE`,b.ID,teamID).Scan(&status)
  if err!=nil||status!="APPROVED_FOR_DELETION" {jsonReply(w,409,map[string]string{"error":"Request changed during cleanup"});return}
  // Retain payment records and match associations; redact sender-authored chat
- // and personal venue/contact details without changing other teams' messages.
+ // without changing shared match venue details used by the other team.
  for _,q:=range []string{
   `DELETE FROM verification_documents WHERE team_id=$1`,
   `DELETE FROM team_logos WHERE team_id=$1`,
   `DELETE FROM squad_players WHERE team_id=$1`,
   `UPDATE match_messages SET message='[Removed account]' WHERE sender_team_id=$1`,
-  `UPDATE match_requests SET message=NULL,location=NULL,venue_latitude=NULL,venue_longitude=NULL WHERE sender_team_id=$1`,
-  `UPDATE teams SET team_name='Deleted team #'||id::text,contact_name='Deleted',email='deleted-team-'||id::text||'@invalid.example',phone='',password_hash='ACCOUNT_DELETED',pitch_address=NULL,pitch_name=NULL,pitch_latitude=NULL,pitch_longitude=NULL,rejection_reason=NULL WHERE id=$1 AND deletion_pending_at IS NOT NULL`,
+  `UPDATE match_requests SET message=NULL WHERE sender_team_id=$1`,
+  `UPDATE teams SET team_name='Deleted team #'||id::text,contact_name='Deleted',email='deleted-team-'||id::text||'@invalid.example',phone='',password_hash='ACCOUNT_DELETED',pitch_address='[redacted]',pitch_name=NULL,pitch_latitude=NULL,pitch_longitude=NULL,rejection_reason=NULL WHERE id=$1 AND deletion_pending_at IS NOT NULL`,
  }{
-  if _,err=tx.Exec(ctx,q,teamID);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete private data cleanup"});return}
+  if _,err=tx.Exec(ctx,q,teamID,b.ID);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete private data cleanup"});return}
  }
- _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status='COMPLETED',completed_at=NOW(),updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL WHERE id=$1`,b.ID)
+ _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status=CASE WHEN id=$2 THEN 'COMPLETED' ELSE status END,completed_at=CASE WHEN id=$2 THEN NOW() ELSE completed_at END,updated_at=NOW(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL,deletion_impact=NULL WHERE team_id=$1`,b.ID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to complete deletion request"});return}
  _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES ($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2,'documents_removed',$3,'financial_records_retained',true))`,b.ID,teamID,len(keys))
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record deletion audit"});return}
