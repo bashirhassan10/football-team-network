@@ -51,9 +51,9 @@ func Update(w http.ResponseWriter,r *http.Request){
  switch b.Status {case "PENDING","UNDER_REVIEW","AWAITING_VERIFICATION","REJECTED":default:jsonReply(w,400,map[string]string{"error":"Unsupported status. Completion requires a separate verified deletion workflow."});return}
  ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
  conn,err:=database.ConnectContext(ctx);if err!=nil{jsonReply(w,503,map[string]string{"error":"Request service unavailable"});return};defer conn.Close(context.Background())
- tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests SET status=$2,admin_notes=$3,updated_at=NOW(),reviewed_at=NOW() WHERE id=$1 AND status<>'COMPLETED'`,b.ID,b.Status,strings.TrimSpace(b.Notes))
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests SET status=$2,admin_notes=$3,updated_at=NOW(),reviewed_at=NOW() WHERE id=$1 AND status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION','REJECTED')`,b.ID,b.Status,strings.TrimSpace(b.Notes))
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to update request"});return}
- if tag.RowsAffected()==0 {jsonReply(w,404,map[string]string{"error":"Request not found or already completed"});return}
+ if tag.RowsAffected()==0 {jsonReply(w,404,map[string]string{"error":"Request not found or review already approved/completed"});return}
  jsonReply(w,200,map[string]string{"message":"Status saved"})
 }
 
