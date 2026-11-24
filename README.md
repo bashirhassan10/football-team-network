@@ -222,7 +222,7 @@ Directory list handling and frontend access restrictions should be reviewed toge
 Source implements request submission, matching signed-in ownership, admin inspection/approval, deactivation, external verification-object deletion and transactional database cleanup. It removes verification rows, logos and squad records; redacts sender-authored messages and team personal fields; retains a team tombstone plus payment/shared-match associations; and records completion.
 
 - [x] Require the current password for ownership verification; approval/deactivation require a verification timestamp within 24 hours (migration 025).
-- [ ] Complete frontend deactivation integration: matching frontend PR adds an explicit preparation step; await cross-repository CI validation.
+- [x] Add explicit frontend deactivation before erasure, paired with preparation-state API and authenticated proxy tests (frontend PR #63).
 - [ ] Verify access revocation across login, JWT-protected handlers, recovery and email-change flows.
 - [ ] Define retention/minimization for payments, shared match locations, deletion audit, logs, email and backups.
 - [ ] Test external-object failure/retry, partial cleanup, concurrent execution and database rollback with disposable staging accounts.
@@ -232,9 +232,9 @@ External objects are deleted before the database transaction; database rollback 
 
 ## Android / Google Play dependency checklist
 
-Android packaging is owned by the frontend's isolated [preparation branch](https://github.com/bashirhassan10/football-team-network-frontend/tree/chore/android-play-release-prep). It records package ID `com.naijafootballnetwork.app`. As of 24 November 2026, inspected run 45404641520 generated the TWA project and verified API 36 settings, but failed the unsigned AAB build; no signed Play release was verified.
+Android packaging is owned by the frontend's isolated [preparation branch](https://github.com/bashirhassan10/football-team-network-frontend/tree/chore/android-play-release-prep). It records package ID `com.naijafootballnetwork.app`. As of 24 November 2026, inspected run 45404641520 generated the TWA project and verified API 36 settings, but the unsigned AAB build passed in frontend PR run 45414505882 after fixing minimum SDK 24 and canonical www host; no signed Play release was verified.
 
-- [ ] Complete and test account deletion and retention behavior.
+- [ ] Complete production-like account deletion QA and obtain operator retention approval.
 - [ ] Add chat reporting/blocking, moderation handling and appropriate Terms acceptance.
 - [ ] Assess Paystack verification-payment eligibility under current Play Billing rules.
 - [ ] Reconcile Data Safety with actual database, document, location, chat, payment, email and hosting data flows.
@@ -252,4 +252,4 @@ Migration `025_deletion_fresh_ownership.sql` must be applied before deploying th
 
 `DELETION_RETENTION_POLICY_APPROVED=true` is required for preparation and execution. It defaults off: the operator has not approved retention periods or shared-record policy. Do not enable it merely because CI passes. Existing payment/shared-match retention behavior is a technical baseline, not an approved retention policy.
 
-`TestDeletionLifecycle` exercises disposable-schema password rejection, expired verification, review/deactivation order, policy gating, storage-failure retry, anonymization and preservation of opponent/payment records. CI explicitly requires this database test to pass without skipping. Production-like Supabase cleanup, concurrency/recovery validation and operator retention approval remain unticked under the broader release gate.
+`TestDeletionLifecycle` exercises disposable-schema password rejection, expired verification, review/deactivation order, policy gating, storage-failure retry, database rollback after object removal, anonymization and preservation of opponent/payment records. CI explicitly requires this database test to pass without skipping. Production-like Supabase cleanup, concurrency/recovery validation and operator retention approval remain unticked under the broader release gate.
