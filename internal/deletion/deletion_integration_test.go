@@ -117,9 +117,9 @@ func TestDeletionSelfService(t *testing.T){
  // maintenance or after deactivation; successful active access still works.
  token,e:=auth.GenerateToken(2);if e!=nil{t.Fatal(e)}
  authenticated:=func()*httptest.ResponseRecorder{r:=httptest.NewRequest("GET","/",nil);r.Header.Set("Authorization","Bearer "+token);w:=httptest.NewRecorder();auth.Middleware(func(w http.ResponseWriter,r *http.Request){w.WriteHeader(204)})(w,r);return w}
- locked,e:=accountstate.TryLock(f.ctx,f.db,2,false);if e!=nil||!locked{t.Fatal(e)};f.want(authenticated(),409);accountstate.Unlock(f.ctx,f.db,2,false);f.want(authenticated(),204)
+ lockLease,locked,e:=accountstate.Acquire(f.ctx,f.db,2,false);if e!=nil||!locked{t.Fatal(e)};f.want(authenticated(),409);lockLease.Release();f.want(authenticated(),204)
  f.exec(`UPDATE teams SET deletion_pending_at=now() WHERE id=2`);f.want(authenticated(),401)
- locked,e=accountstate.TryLock(f.ctx,f.db,1,false);if e!=nil||!locked{t.Fatal(e)}
- f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),409);accountstate.Unlock(f.ctx,f.db,1,false)
+ lockLease,locked,e=accountstate.Acquire(f.ctx,f.db,1,false);if e!=nil||!locked{t.Fatal(e)}
+ f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),409);lockLease.Release()
  f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),200)
 }

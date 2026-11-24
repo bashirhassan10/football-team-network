@@ -327,9 +327,9 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
             return
         }
         defer conn.Close(context.Background())
-        locked, lockErr := accountstate.TryLock(dbCtx,conn,teamID,true)
+        lease, locked, lockErr := accountstate.Acquire(dbCtx,conn,teamID,true)
         if lockErr != nil || !locked {cancel();http.Error(w,"Account maintenance is in progress. Try again shortly.",http.StatusConflict);return}
-        defer func(){unlockCtx,stop:=context.WithTimeout(context.Background(),2*time.Second);defer stop();accountstate.Unlock(unlockCtx,conn,teamID,true)}()
+        defer lease.Release()
         var active bool
         dbErr = conn.QueryRow(dbCtx, `SELECT deletion_pending_at IS NULL FROM teams WHERE id=$1`, teamID).Scan(&active)
         cancel()
