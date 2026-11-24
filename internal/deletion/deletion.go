@@ -9,6 +9,8 @@ import (
  "strconv"
  "strings"
  "time"
+ "os"
+ "golang.org/x/crypto/bcrypt"
 
  "football-team-network/internal/database"
  "football-team-network/internal/verification"
@@ -68,16 +70,19 @@ func VerifyOwnership(w http.ResponseWriter,r *http.Request){
  teamID,err:=strconv.Atoi(teamIDStr)
  if err!=nil||teamID<1 {jsonReply(w,401,map[string]string{"error":"Invalid team session"});return}
  r.Body=http.MaxBytesReader(w,r.Body,2048)
- var b struct{ RequestID int64 `json:"request_id"` }
- if json.NewDecoder(r.Body).Decode(&b)!=nil||b.RequestID<1 {jsonReply(w,400,map[string]string{"error":"Invalid request"});return}
+ var b struct{ RequestID int64 `json:"request_id"`; Password string `json:"password"` }
+ if json.NewDecoder(r.Body).Decode(&b)!=nil||b.RequestID<1||len(b.Password)<1||len(b.Password)>72 {jsonReply(w,400,map[string]string{"error":"Invalid request"});return}
  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
  conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
- tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, status='UNDER_REVIEW', updated_at=NOW()
+ var passwordHash string
+ err=conn.QueryRow(ctx,`SELECT password_hash FROM teams WHERE id=$1 AND deletion_pending_at IS NULL`,teamID).Scan(&passwordHash)
+ if err!=nil||bcrypt.CompareHashAndPassword([]byte(passwordHash),[]byte(b.Password))!=nil {jsonReply(w,403,map[string]string{"error":"Account reauthentication failed"});return}
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, ownership_verified_at=NOW(), status='UNDER_REVIEW', updated_at=NOW()
  FROM teams t WHERE d.id=$1 AND t.id=$2 AND d.team_id=t.id AND lower(trim(d.requester_email))=lower(trim(t.email))
  AND lower(trim(d.team_name))=lower(trim(t.team_name)) AND d.status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION')`,b.RequestID,teamID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to verify ownership"});return}
  if tag.RowsAffected()==0 {jsonReply(w,403,map[string]string{"error":"Request not eligible or account identity does not match"});return}
- jsonReply(w,200,map[string]string{"message":"Account ownership confirmed by authenticated team session. No data was deleted."})
+ jsonReply(w,200,map[string]string{"message":"Account ownership confirmed with your current password. Review and deactivation must occur within 24 hours. No data was deleted."})
 }
 
 type impactItem struct {Table string `json:"table"`;Count int64 `json:"count"`}
@@ -90,6 +95,8 @@ func Impact(w http.ResponseWriter,r *http.Request){
  err=conn.QueryRow(ctx,`SELECT coalesce(team_id,0),ownership_verified,status FROM account_deletion_requests WHERE id=$1`,id).Scan(&teamID,&verified,&status)
  if err!=nil {jsonReply(w,404,map[string]string{"error":"Request not found"});return}
  if teamID==0 {jsonReply(w,409,map[string]string{"error":"Request has no linked team; manual review required"});return}
+ var prepared bool
+ if err=conn.QueryRow(ctx,`SELECT deletion_pending_at IS NOT NULL FROM teams WHERE id=$1`,teamID).Scan(&prepared);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect account state"});return}
  tables:=[]struct{table,column string}{
  {"match_requests","sender_team_id"},{"match_requests","receiver_team_id"},{"match_messages","sender_team_id"},{"match_chat_reads","team_id"},{"match_result_submissions","team_id"},{"match_team_completions","team_id"},{"payments","team_id"},{"squad_players","team_id"},{"team_logos","team_id"},{"verification_documents","team_id"},
  }
@@ -101,7 +108,7 @@ func Impact(w http.ResponseWriter,r *http.Request){
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect dependencies"});return}
  out=append(out,impactItem{Table:t.table+"."+t.column,Count:count})
  }
- jsonReply(w,200,map[string]any{"request_id":id,"team_id":teamID,"ownership_verified":verified,"status":status,"dependencies":out,"warning":"Preview only. Payments and shared match history require retention/anonymization decisions; no deletion performed."})
+ jsonReply(w,200,map[string]any{"request_id":id,"team_id":teamID,"ownership_verified":verified,"status":status,"deactivation_prepared":prepared,"dependencies":out,"warning":"Preview only. Payments and shared match history require retention/anonymization decisions; no deletion performed."})
 }
 func Approve(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
@@ -110,10 +117,10 @@ func Approve(w http.ResponseWriter,r *http.Request){
  if json.NewDecoder(r.Body).Decode(&b)!=nil||b.ID<1||b.Confirmation!="APPROVE REVIEW ONLY"||len(strings.TrimSpace(b.Note))<20||len(b.Note)>1000 {jsonReply(w,400,map[string]string{"error":"Explicit approval confirmation and review note (20-1000 characters) required"});return}
  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
  conn,err:=database.ConnectContext(ctx);if err!=nil {jsonReply(w,503,map[string]string{"error":"Service unavailable"});return};defer conn.Close(context.Background())
- tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests SET status='APPROVED_FOR_DELETION',approved_at=NOW(),approval_note=$2,updated_at=NOW() WHERE id=$1 AND ownership_verified=TRUE AND team_id IS NOT NULL AND status='UNDER_REVIEW'`,b.ID,strings.TrimSpace(b.Note))
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests SET status='APPROVED_FOR_DELETION',approved_at=NOW(),approval_note=$2,updated_at=NOW() WHERE id=$1 AND ownership_verified=TRUE AND team_id IS NOT NULL AND status='UNDER_REVIEW' AND ownership_verified_at > NOW()-INTERVAL '24 hours'`,b.ID,strings.TrimSpace(b.Note))
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to approve request"});return}
  if tag.RowsAffected()==0 {jsonReply(w,409,map[string]string{"error":"Only verified requests under review can be approved"});return}
- jsonReply(w,200,map[string]string{"message":"Review approved. No account data was deleted. Deletion execution is disabled pending retention and security review."})
+ jsonReply(w,200,map[string]string{"message":"Review approved. Inspect impact and prepare deactivation before execution. No data was deleted."})
 }
 
  
@@ -121,6 +128,7 @@ func Approve(w http.ResponseWriter,r *http.Request){
 // It does not erase financial records, documents, or shared match history.
 // Admins must review the impact before invoking this separately gated action.
 func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
+ if os.Getenv("DELETION_RETENTION_POLICY_APPROVED")!="true" {jsonReply(w,503,map[string]string{"error":"Deletion execution awaits operator retention-policy approval"});return}
  if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
  r.Body=http.MaxBytesReader(w,r.Body,2048)
  var b struct{ID int64 `json:"id"`;Confirmation string `json:"confirmation"`}
@@ -134,7 +142,7 @@ func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
  var teamID int64
  err=tx.QueryRow(ctx,`SELECT d.team_id FROM account_deletion_requests d JOIN teams t ON t.id=d.team_id
  WHERE d.id=$1 AND d.ownership_verified=TRUE AND d.status='APPROVED_FOR_DELETION'
- AND d.approved_at IS NOT NULL AND t.deletion_pending_at IS NULL FOR UPDATE OF d,t`,b.ID).Scan(&teamID)
+ AND d.approved_at IS NOT NULL AND d.ownership_verified_at > NOW()-INTERVAL '24 hours' AND t.deletion_pending_at IS NULL FOR UPDATE OF d,t`,b.ID).Scan(&teamID)
  if err!=nil {jsonReply(w,409,map[string]string{"error":"Request not eligible or team already deactivated"});return}
  tag,err:=tx.Exec(ctx,`UPDATE teams SET deletion_pending_at=NOW() WHERE id=$1 AND deletion_pending_at IS NULL`,teamID)
  if err!=nil||tag.RowsAffected()!=1 {jsonReply(w,503,map[string]string{"error":"Unable to deactivate team"});return}
@@ -149,6 +157,7 @@ func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
 // payment/match foreign keys. External document objects are removed first;
 // failures are fail-closed and the request remains retryable.
 func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
+ if os.Getenv("DELETION_RETENTION_POLICY_APPROVED")!="true" {jsonReply(w,503,map[string]string{"error":"Deletion execution awaits operator retention-policy approval"});return}
  if r.Method!=http.MethodPost {jsonReply(w,405,map[string]string{"error":"Method not allowed"});return}
  r.Body=http.MaxBytesReader(w,r.Body,2048)
  var b struct{ID int64 `json:"id"`;Confirmation string `json:"confirmation"`}
@@ -198,3 +207,4 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
  if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit cleanup"});return}
  jsonReply(w,200,map[string]any{"status":"COMPLETED","request_id":b.ID,"documents_removed":len(keys)})
 }
+
