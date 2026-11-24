@@ -54,6 +54,9 @@ func TestCommunitySafetyLifecycle(t *testing.T){
  want(call(safety.Blocks,1,"POST","/",`{"team_id":2}`,false),200)
  want(call(safety.Blocks,1,"POST","/",`{"team_id":2}`,false),200)
  want(call(send,1,"POST","/",`{"match_request_id":1,"message":"blocked send"}`,false),403)
+ interaction:=func(w http.ResponseWriter,r *http.Request){w.WriteHeader(204)}
+ want(call(safety.GuardInteraction(interaction,true),1,"POST","/",`{"receiver_team_id":2}`,false),403)
+ want(call(safety.GuardInteraction(interaction,false),2,"POST","/",`{"match_request_id":1}`,false),403)
  want(call(safety.Policy,2,"POST","/",`{"version":"2026-11-24","accepted":true}`,false),200)
  want(call(send,2,"POST","/",`{"match_request_id":1,"message":"blocked reply"}`,false),403)
  // Another team cannot remove team one's block by supplying its own identity.
@@ -61,6 +64,19 @@ func TestCommunitySafetyLifecycle(t *testing.T){
  want(call(send,2,"POST","/",`{"match_request_id":1,"message":"still blocked"}`,false),403)
  want(call(safety.Blocks,1,"DELETE","/",`{"team_id":2}`,false),200)
  want(call(send,2,"POST","/",`{"match_request_id":1,"message":"unblocked"}`,false),201)
+ want(call(safety.GuardInteraction(interaction,true),1,"POST","/",`{"receiver_team_id":2}`,false),204)
+ // A block waits for an already authorized interaction to finish, then
+ // prevents any following interaction from reaching its handler.
+ entered:=make(chan struct{});release:=make(chan struct{});interactionDone:=make(chan int,1);blockDone:=make(chan int,1)
+ guarded:=safety.GuardInteraction(func(w http.ResponseWriter,r *http.Request){close(entered);<-release;w.WriteHeader(204)},true)
+ go func(){interactionDone<-call(guarded,1,"POST","/",`{"receiver_team_id":3}`,false).Code}()
+ select{case <-entered:case <-time.After(5*time.Second):t.Fatal("interaction did not enter")}
+ go func(){blockDone<-call(safety.Blocks,1,"POST","/",`{"team_id":3}`,false).Code}()
+ select{case code:=<-blockDone:close(release);t.Fatalf("block bypassed active pair lock: %d",code);case <-time.After(100*time.Millisecond):}
+ close(release)
+ if code:=<-interactionDone;code!=204{t.Fatalf("interaction status %d",code)}
+ select{case code:=<-blockDone:if code!=200{t.Fatalf("block status %d",code)};case <-time.After(5*time.Second):t.Fatal("block did not finish")}
+ want(call(safety.GuardInteraction(interaction,true),1,"POST","/",`{"receiver_team_id":3}`,false),403)
  action:=admin.Auth(safety.AdminAction)
  want(call(action,0,"POST","/",`{"id":1,"action":"HIDE_MESSAGE","note":"Confirmed test violation"}`,false),401)
  want(call(action,0,"POST","/",`{"id":1,"action":"HIDE_MESSAGE","note":"Confirmed test violation"}`,true),200)
