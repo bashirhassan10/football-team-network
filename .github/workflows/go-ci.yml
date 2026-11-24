@@ -61,6 +61,12 @@ jobs:
           go test ./internal/matches -run '^TestMatchRequestAuthenticatedDatabaseE2E$' -v -count=1 | tee /tmp/nfn-e2e.log
           grep -q -- '--- PASS: TestMatchRequestAuthenticatedDatabaseE2E' /tmp/nfn-e2e.log
           ! grep -q -- '--- SKIP:' /tmp/nfn-e2e.log
+      - name: Verify deletion lifecycle against isolated database
+        run: |
+          set -o pipefail
+          go test ./internal/deletion -run '^TestDeletionLifecycle$' -v -count=1 | tee /tmp/nfn-deletion-test.log
+          grep -q -- '--- PASS: TestDeletionLifecycle' /tmp/nfn-deletion-test.log
+          ! grep -q -- '--- SKIP:' /tmp/nfn-deletion-test.log
       - name: Run go vet
         run: go vet ./...
       - name: Build server
@@ -72,3 +78,4 @@ jobs:
         uses: actions/checkout@v4
       - name: Build production image
         run: docker build -t football-team-network:ci .
+
