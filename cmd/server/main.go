@@ -17,6 +17,7 @@ import (
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
  "football-team-network/internal/safety"
+ "football-team-network/internal/readiness"
 	"football-team-network/internal/teams"
 	"football-team-network/internal/verification"
 )
@@ -121,7 +122,9 @@ func main() {
 	http.HandleFunc("/api/admin/account-deletion/prepare-deactivation", admin.Auth(deletion.PrepareDeactivation))
 	http.HandleFunc("/api/admin/account-deletion/execute", admin.Auth(deletion.ExecuteDeletion))
 
-	http.HandleFunc("/api/community/terms", auth.Middleware(safety.Policy))
+	http.HandleFunc("/api/admin/release-readiness", admin.Auth(readiness.Snapshot))
+ http.HandleFunc("/api/payments/capabilities", auth.Middleware(payments.CheckoutCapabilities))
+ http.HandleFunc("/api/community/terms", auth.Middleware(safety.Policy))
  http.HandleFunc("/api/community/blocks", auth.Middleware(safety.Blocks))
  http.HandleFunc("/api/community/reports", auth.Middleware(safety.Reports))
  http.HandleFunc("/api/admin/community/reports", admin.Auth(safety.AdminReports))
@@ -277,4 +280,5 @@ func main() {
 		fmt.Println("Server error:", err)
 	}
 }
+
 

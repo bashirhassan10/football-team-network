@@ -85,7 +85,7 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !approvedRequiredDocuments {
-		http.Error(w, "REGISTRATION, TEAM_ID and OWNER_ID documents must all be approved before review submission", http.StatusBadRequest)
+		http.Error(w, "REGISTRATION and COACH_LETTER documents must both be approved before review submission", http.StatusBadRequest)
 		return
 	}
 
@@ -189,3 +189,4 @@ func SubmitForReviewWithPayment(w http.ResponseWriter, r *http.Request) {
 		"message": "Team submitted for review successfully",
 	})
 }
+

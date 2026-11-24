@@ -79,6 +79,7 @@ func CreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+ if !TestCheckoutEnabled() {http.Error(w,"Verification checkout is unavailable. Contact NFN support if you need help.",http.StatusServiceUnavailable);return}
 	secretKey := os.Getenv("PAYSTACK_SECRET_KEY")
 	if secretKey == "" {
 		http.Error(w, "Paystack is not configured", http.StatusInternalServerError)
@@ -367,3 +368,4 @@ func validPaystackSuccess(response PaystackVerifyResponse, expectedReference str
   response.Data.Reference == expectedReference &&
   response.Data.Amount == 500000 && response.Data.Currency == "NGN"
 }
+
