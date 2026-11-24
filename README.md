@@ -171,3 +171,25 @@ Before enabling production payments, configure `PAYSTACK_SECRET_KEY` privately i
 ## License
 
 Add the project's chosen license before public distribution if one has not already been selected.
+
+## Staging community-safety implementation (24 November 2026)
+
+New work targets `staging`: feature branch → PR into staging → CI → merge into staging. Do not merge into master without explicit release approval. No co-authored trailers.
+
+This staging history differs from master and is preserved; this batch does not backport or overwrite the earlier Android/deletion changes on master. Existing README sections above describe the older backend baseline and still require reconciliation with staging source.
+
+### Five implementation items
+
+- [x] Versioned Community Terms consent, stored transactionally at registration and required for existing teams before creating content.
+- [x] Message reporting limited to another participant's messages in the reporter's match, with evidence snapshots and duplicate-open-report prevention.
+- [x] Team reporting with reason/detail validation and private admin visibility.
+- [x] Team blocking/unblocking enforced in both directions for chat and new match interactions, with pair locks and owner-only block management.
+- [x] Admin moderation queue, message removal, account suspension/restoration and transactional action audit.
+
+Migration `026_community_safety.sql` must be applied to the isolated staging database before setting `COMMUNITY_SAFETY_ENABLED=true` on staging. The switch defaults off and does not configure hosting automatically. Public safety routes require a team JWT; admin routes use the existing admin key. Admin audit identifies the shared credential, not an individual person.
+
+Routes: `/api/community/terms` (GET/POST), `/api/community/reports` (POST), `/api/community/blocks` (GET/POST/DELETE), `/api/admin/community/reports` (GET), `/api/admin/community/action` (POST).
+
+Open release gates: hosted staging smoke testing, operator-approved Terms and report/evidence retention, moderation staffing/response process, privacy/Data Safety reconciliation, signing and device QA. This batch does not establish Play approval or a production release. Reports, consent and audit records must be included in future deletion/retention design; do not enable production release until reviewed.
+
+Implementation verified by isolated-database CI (including both-direction blocking and admin authorization); checkmarks indicate staging code completion. New regression coverage also checks blocking against an in-flight interaction. Hosted staging deployment is not verified here.

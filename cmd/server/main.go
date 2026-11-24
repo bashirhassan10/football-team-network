@@ -16,6 +16,7 @@ import (
 	"football-team-network/internal/matches"
 	"football-team-network/internal/payments"
 	"football-team-network/internal/states"
+ "football-team-network/internal/safety"
 	"football-team-network/internal/teams"
 	"football-team-network/internal/verification"
 )
@@ -120,17 +121,22 @@ func main() {
 	http.HandleFunc("/api/admin/account-deletion/prepare-deactivation", admin.Auth(deletion.PrepareDeactivation))
 	http.HandleFunc("/api/admin/account-deletion/execute", admin.Auth(deletion.ExecuteDeletion))
 
-	http.HandleFunc("/api/states", states.GetStates)
+	http.HandleFunc("/api/community/terms", auth.Middleware(safety.Policy))
+ http.HandleFunc("/api/community/blocks", auth.Middleware(safety.Blocks))
+ http.HandleFunc("/api/community/reports", auth.Middleware(safety.Reports))
+ http.HandleFunc("/api/admin/community/reports", admin.Auth(safety.AdminReports))
+ http.HandleFunc("/api/admin/community/action", admin.Auth(safety.AdminAction))
+ http.HandleFunc("/api/states", states.GetStates)
 	http.HandleFunc("/api/states/", states.GetLGAs)
 
 	http.HandleFunc("/api/teams", teams.HandleTeams)
 	http.HandleFunc("/api/teams/", auth.Middleware(teams.GetPublicTeamProfile))
 
-	http.HandleFunc("/api/squad", auth.Middleware(teams.Squad))
-	http.HandleFunc("/api/squad/", auth.Middleware(teams.SquadByID))
-	http.HandleFunc("/api/team/settings", auth.Middleware(teams.AccountSettings))
-	http.HandleFunc("/api/team/football-category", auth.Middleware(teams.FootballCategory))
-	http.HandleFunc("/api/team/logo", auth.Middleware(teams.TeamLogo))
+	http.HandleFunc("/api/squad", auth.Middleware(safety.RequirePolicy(teams.Squad)))
+	http.HandleFunc("/api/squad/", auth.Middleware(safety.RequirePolicy(teams.SquadByID)))
+	http.HandleFunc("/api/team/settings", auth.Middleware(safety.RequirePolicy(teams.AccountSettings)))
+	http.HandleFunc("/api/team/football-category", auth.Middleware(safety.RequirePolicy(teams.FootballCategory)))
+	http.HandleFunc("/api/team/logo", auth.Middleware(safety.RequirePolicy(teams.TeamLogo)))
 	http.HandleFunc("/api/teams/logo", teams.PublicTeamLogo)
 
 	http.HandleFunc(
@@ -157,7 +163,7 @@ func main() {
 
 	http.HandleFunc(
 		"/api/verification/documents",
-		auth.Middleware(verification.UploadDocument),
+		auth.Middleware(safety.RequirePolicy(verification.UploadDocument)),
 	)
 
 	http.HandleFunc(
@@ -187,12 +193,12 @@ func main() {
 
 	http.HandleFunc(
 		"/api/matches",
-		auth.Middleware(matches.CreateMatchRequest),
+		auth.Middleware(safety.RequirePolicy(safety.GuardInteraction(matches.CreateMatchRequest, true))),
 	)
 
 	http.HandleFunc(
 		"/api/matches/accept",
-		auth.Middleware(matches.AcceptMatchRequest),
+		auth.Middleware(safety.RequirePolicy(safety.GuardInteraction(matches.AcceptMatchRequest, false))),
 	)
 
 	http.HandleFunc(
@@ -205,7 +211,7 @@ func main() {
 		auth.Middleware(matches.CancelMatchRequest),
 	)
 
-	http.HandleFunc("/api/matches/result", auth.Middleware(matches.SubmitMatchResult))
+	http.HandleFunc("/api/matches/result", auth.Middleware(safety.RequirePolicy(matches.SubmitMatchResult)))
 	http.HandleFunc(
 		"/api/matches/complete",
 		auth.Middleware(matches.CompleteMatchForTeam),
@@ -220,7 +226,7 @@ func main() {
 
 	http.HandleFunc(
 		"/api/chat/messages",
-		auth.Middleware(chat.HandleMessages),
+		auth.Middleware(safety.RequirePolicy(safety.GuardInteraction(chat.HandleMessages, false))),
 	)
 
 	http.HandleFunc(
@@ -271,3 +277,4 @@ func main() {
 		fmt.Println("Server error:", err)
 	}
 }
+

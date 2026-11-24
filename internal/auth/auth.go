@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"football-team-network/internal/database"
+ "football-team-network/internal/safety"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -333,6 +334,9 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
             return
         }
 
+        allowed, safetyErr := safety.AccountAllowed(r.Context(), teamID)
+        if safetyErr != nil {http.Error(w,"Account safety service unavailable",http.StatusServiceUnavailable);return}
+        if !allowed {http.Error(w,"Account suspended. Contact support@naijafootballnetwork.com to appeal.",http.StatusForbidden);return}
 		ctx := context.WithValue(
 			r.Context(),
 			"team_id",
