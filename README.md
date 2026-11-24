@@ -196,14 +196,16 @@ Implementation verified by isolated-database CI (including both-direction blocki
 
 ## Next five — staging release preparation
 
-- [ ] Default-off payment initialization requiring APP_ENVIRONMENT=staging, STAGING_TEST_CHECKOUT_ENABLED=true and a Paystack test key. Live-key initialization is denied.
-- [ ] Admin-only read-only release diagnostics with configuration presence/schema signals and no credentials in responses.
-- [ ] Data Safety source inventory and draft export in the matching frontend; final operator declaration remains open.
-- [ ] Public offline/reconnection recovery in the matching frontend without private caching or queued actions.
-- [ ] Current registration/coach-letter verification instructions and review error message.
+- [x] Default-off payment initialization requiring APP_ENVIRONMENT=staging, STAGING_TEST_CHECKOUT_ENABLED=true and a Paystack test key. Live-key initialization is denied.
+- [x] Admin-only read-only release diagnostics with configuration presence/schema signals and no credentials in responses.
+- [x] Data Safety source inventory and draft export in the matching frontend; final operator declaration remains open.
+- [x] Public offline/reconnection recovery in the matching frontend without private caching or queued actions.
+- [x] Current registration/coach-letter verification instructions and review error message.
 
 New routes: `/api/payments/capabilities` (authenticated GET) and `/api/admin/release-readiness` (admin GET). No diagnostic changes settings, applies migrations, initiates payments or inspects private user records. Configuration presence is not provider/delivery verification. Overall production readiness deliberately remains false.
 
 The billing classification of verification fees still requires review under Google Play policy; test-only Paystack support is not approval for Android checkout. Existing verification/webhook processing is separate from initialization gating.
 
 Backend staging still lacks the fresh deletion controls previously implemented on master. Readiness explicitly flags that implementation gap even if a verification timestamp column exists. No automatic backport, retention approval, migration or production merge is performed here.
+
+These five checkmarks mean staging source implementation and CI verification. They do not close the broader billing, Data Safety, deletion, hosting, signing or physical-device release gates.
