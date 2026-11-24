@@ -2,6 +2,12 @@
 
 Production-oriented Go backend for Nigerian football teams and academies to register, verify their identity, pay for verification, appear in a nationwide directory, arrange matches, and chat privately after a match is accepted.
 
+Updated: 24 November 2026. This README describes code on `master`; deployed configuration and end-to-end production behavior still require verification.
+
+Frontend: https://github.com/bashirhassan10/football-team-network-frontend
+
+Website: https://naijafootballnetwork.com
+
 ## Status
 
 The core backend is implemented and deployed. PostgreSQL schema migrations are versioned, nationwide location data covers all 36 Nigerian states plus the FCT and all 774 LGAs, CI validates the Go service and seed data, and verification documents are stored privately.
@@ -17,7 +23,7 @@ The core backend is implemented and deployed. PostgreSQL schema migrations are v
 - [x] PDF/JPEG/PNG validation, 10 MiB document limit, SHA-256 metadata, private Supabase S3-compatible storage
 - [x] Admin document listing, secure private viewing, approval, and rejection
 - [x] Resubmission history with one active document per team/type
-- [x] Required-document policy before review submission/resubmission and final team approval
+- [x] Current REGISTRATION and COACH_LETTER document policy before review submission/resubmission and final approval (some legacy error messages still name the previous three documents)
 - [x] Admin team approval/rejection; one-year verification and seven-day rejection resubmission window
 - [x] Match request creation, acceptance, decline, cancellation, completion, history, and expiry
 - [x] Private accepted-match chat
@@ -27,9 +33,17 @@ The core backend is implemented and deployed. PostgreSQL schema migrations are v
 - [x] Docker production image running as a non-root user
 - [x] GitHub Actions tests, vet, build, Docker build, and nationwide seed validation
 
+- [x] Password recovery, verified email-change flow and deletion-pending account access checks
+- [x] Team logos, squad management, profile/settings and registration classification
+- [x] Football division/age compatibility, accepted fixtures, result submissions, chat read tracking and per-team completion
+- [x] Email notification code for verification, final review, payments and matches
+- [x] Account-deletion requests, session ownership checks, admin impact/review, deactivation and private-data cleanup endpoints
+
+These deletion endpoints exist in source; a complete, independently authenticated and regression-tested deletion workflow is not yet verified.
+
 ### Remaining production operations
 
-- [ ] Configure a Paystack secret in the production host before enabling real payment flows
+- [ ] Verify production Paystack configuration, signed webhook delivery and complete payment/review flow securely; this review did not inspect secret values
 - [ ] Confirm the production host deploys from the protected/default release branch
 - [ ] Run a complete staging/production smoke test after final configuration
 - [ ] Add centralized logs/metrics, alerting, and a documented backup/restore drill
@@ -47,6 +61,8 @@ The core backend is implemented and deployed. PostgreSQL schema migrations are v
 | `internal/payments` | Paystack initialization, verification, webhook |
 | `internal/matches` | Match lifecycle |
 | `internal/chat` | Accepted-match private messaging |
+| `internal/deletion` | Request queue, ownership, review, deactivation and private-data cleanup |
+| `internal/notifications` | Email delivery and test-recipient routing |
 | `internal/states` | State/LGA lookup |
 | `internal/admin` | Admin API-key protection |
 | `internal/database` | PostgreSQL connections |
@@ -74,6 +90,12 @@ The application reads configuration from environment variables. Never commit pro
 | `JWT_SECRET` | Yes | JWT signing secret |
 | `ADMIN_API_KEY` | Yes | Admin-route credential |
 | `PAYSTACK_SECRET_KEY` | For payments | Paystack server secret |
+| `RESEND_API_KEY`, `EMAIL_FROM` | For email | Email provider key and verified sender |
+| `APP_URL` | For recovery/email change | Frontend return/link origin |
+| `API_PUBLIC_URL` | For email change | Public backend confirmation-link origin |
+| `NOTIFICATION_EMAILS_ENABLED` | Optional | Set to `true` to enable notification flows that use this switch |
+| `ADMIN_NOTIFICATION_EMAIL` | Optional | Admin notification recipient |
+| `NOTIFICATION_TEST_EMAIL` | Staging/testing | Notification-recipient override; verify before production use |
 | `PORT` | No | HTTP port; defaults to 8080 |
 | `VERIFICATION_STORAGE_PROVIDER` | For document storage | `supabase` or `local` |
 | `SUPABASE_STORAGE_BUCKET` | Supabase mode | Private bucket name |
@@ -87,7 +109,7 @@ For local development, use test credentials and follow `.env.example`.
 
 ## Database setup
 
-Apply SQL files in `migrations/` in numeric order, then apply the nationwide location seed. Production migrations should be reviewed and applied deliberately rather than automatically at application startup.
+Review and apply SQL files in dependency order, then apply the nationwide location seed. Filenames mix numeric and date prefixes; do not assume a simple lexical sort is a complete migration runner. Migration `024_production_release_schema_preparation.sql` adds deletion tables, `teams.deletion_pending_at` and the coach-letter document type. Apply and verify required schema before code that queries it; do not infer production application from the file's presence. Production migrations should be reviewed and applied deliberately rather than automatically at application startup.
 
 ## API
 
@@ -127,10 +149,10 @@ Normal JSON bodies are bounded; verification multipart uploads have a dedicated 
 ## Verification lifecycle
 
 1. A team registers and logs in.
-2. It uploads the required REGISTRATION, TEAM_ID, and OWNER_ID documents.
+2. It uploads the current required REGISTRATION and COACH_LETTER documents. Legacy TEAM_ID and OWNER_ID types remain supported for historical records; OTHER is also accepted.
 3. Admin reviews each private document.
 4. The team completes its verification payment.
-5. Review submission requires the latest copy of all three required document types to be APPROVED.
+5. Review submission requires the latest copy of both required document types to be APPROVED.
 6. Admin final approval independently rechecks those required documents before marking the team VERIFIED.
 7. Approval lasts one year. A rejected team has a seven-day resubmission window; required documents are still enforced.
 8. Rejected document attempts remain as history while only the latest attempt for each type represents current status.
@@ -171,3 +193,55 @@ Before enabling production payments, configure `PAYSTACK_SECRET_KEY` privately i
 ## License
 
 Add the project's chosen license before public distribution if one has not already been selected.
+
+## Additional API surface
+
+See `cmd/server/main.go` for the authoritative route registration.
+
+| Routes | Purpose |
+| --- | --- |
+| `/api/auth/forgot-password`, `/api/auth/reset-password` | Password recovery |
+| `/api/auth/request-email-change`, `/api/auth/confirm-email-change` | Request and confirm new email |
+| `/api/teams/{id}`, `/api/team/settings`, `/api/team/football-category` | Authenticated profiles/settings/classification |
+| `/api/team/logo`, `/api/teams/logo` | Team upload and public logo retrieval |
+| `/api/squad`, `/api/squad/{id}` | Authenticated squad management |
+| `/api/matches/fixtures`, `/api/matches/result` | Accepted fixture list and score submission |
+| `/api/payments/status` | Authenticated payment status |
+| `/api/account-deletion/requests` | Public deletion request submission |
+| `/api/account-deletion/verify-ownership` | Authenticated session/request identity check |
+| `/api/admin/account-deletion/requests`, `/api/admin/account-deletion/requests/update` | Admin queue and review status |
+| `/api/admin/account-deletion/impact`, `/api/admin/account-deletion/approve` | Dependency inspection and review approval |
+| `/api/admin/account-deletion/prepare-deactivation` | Mark approved team deletion-pending |
+| `/api/admin/account-deletion/execute` | Erase private data after deactivation |
+| `/api/admin/teams/pending-review`, `/api/admin/teams/registration-classification` | Admin team queue/classification |
+
+Directory list handling and frontend access restrictions should be reviewed together; the frontend currently requires sign-in for discovery. Do not assume the backend list is private solely because its frontend proxy is authenticated.
+
+## Account deletion: implemented mechanics and open gates
+
+Source implements request submission, matching signed-in ownership, admin inspection/approval, deactivation, external verification-object deletion and transactional database cleanup. It removes verification rows, logos and squad records; redacts sender-authored messages and team personal fields; retains a team tombstone plus payment/shared-match associations; and records completion.
+
+- [ ] Add fresh independent authentication before irreversible deletion; existing-session identity matching alone is the current ownership check.
+- [ ] Complete frontend deactivation integration: execution requires `deletion_pending_at`, but the current frontend exposes execution without a corresponding preparation step.
+- [ ] Verify access revocation across login, JWT-protected handlers, recovery and email-change flows.
+- [ ] Define retention/minimization for payments, shared match locations, deletion audit, logs, email and backups.
+- [ ] Test external-object failure/retry, partial cleanup, concurrent execution and database rollback with disposable staging accounts.
+- [ ] Add dedicated deletion regression coverage; the existing green Go suite does not establish complete deletion correctness.
+
+External objects are deleted before the database transaction; database rollback cannot restore them. Do not describe this as an atomic storage-and-database operation. Older deletion/release documents saying there is no execution endpoint are stale.
+
+## Android / Google Play dependency checklist
+
+Android packaging is owned by the frontend's isolated [preparation branch](https://github.com/bashirhassan10/football-team-network-frontend/tree/chore/android-play-release-prep). It records package ID `com.naijafootballnetwork.app`. As of 24 November 2026, inspected run 45404641520 generated the TWA project and verified API 36 settings, but failed the unsigned AAB build; no signed Play release was verified.
+
+- [ ] Complete and test account deletion and retention behavior.
+- [ ] Add chat reporting/blocking, moderation handling and appropriate Terms acceptance.
+- [ ] Assess Paystack verification-payment eligibility under current Play Billing rules.
+- [ ] Reconcile Data Safety with actual database, document, location, chat, payment, email and hosting data flows.
+- [ ] Verify current deployed schema/configuration and full staging journeys before release.
+
+## Contribution workflow
+
+Branch from current `master`, commit and push scoped changes, open a PR, wait for applicable CI checks to pass, then merge when authorized. Keep implementation checkboxes current and do not add co-authored trailers.
+
+Documentation-only merges do not apply database migrations, execute deletions, change production secrets or authorize Android publication.
