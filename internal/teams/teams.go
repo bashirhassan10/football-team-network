@@ -12,10 +12,13 @@ import (
 
 	"football-team-network/internal/auth"
 	"football-team-network/internal/database"
+ "football-team-network/internal/safety"
  "football-team-network/internal/notifications"
 )
 
 type Team struct {
+ CommunityTermsAccepted bool `json:"community_terms_accepted"`
+ CommunityTermsVersion string `json:"community_terms_version"`
 	PrivacyPolicyAccepted bool `json:"privacy_policy_accepted"`
 	ID                 int        `json:"id"`
 	TeamName           string     `json:"team_name"`
@@ -201,7 +204,8 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !team.PrivacyPolicyAccepted { http.Error(w, "Privacy Policy acceptance is required", http.StatusBadRequest); return }
+	if safety.Enabled() && (!team.CommunityTermsAccepted || team.CommunityTermsVersion != safety.PolicyVersion) { http.Error(w,"Accept current Community Terms",http.StatusBadRequest);return }
+ if !team.PrivacyPolicyAccepted { http.Error(w, "Privacy Policy acceptance is required", http.StatusBadRequest); return }
 	team.TeamName = strings.TrimSpace(team.TeamName)
 	team.ContactName = strings.TrimSpace(team.ContactName)
 	team.Phone = strings.TrimSpace(team.Phone)
@@ -335,7 +339,11 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = conn.Exec(
+	tx, err := conn.Begin(r.Context())
+ if err != nil { http.Error(w,"Unable to create team",http.StatusInternalServerError);return }
+ defer tx.Rollback(context.Background())
+ var newTeamID int
+ err = tx.QueryRow(
 		r.Context(),
 		`INSERT INTO teams (
 			team_name,
@@ -350,7 +358,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 			state_id,
 			lga_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
 		team.TeamName,
 		team.Category,
 		team.FootballDivision,
@@ -362,7 +370,7 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		team.PitchAddress,
 		team.StateID,
 		team.LGAID,
-	)
+	).Scan(&newTeamID)
 
 	if err != nil {
 		http.Error(
@@ -373,6 +381,10 @@ func CreateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+ if safety.Enabled() {
+  if _, err = tx.Exec(r.Context(),`INSERT INTO community_acceptances(team_id,version) VALUES($1,$2)`,newTeamID,safety.PolicyVersion);err!=nil {http.Error(w,"Unable to save Terms acceptance",http.StatusInternalServerError);return}
+ }
+ if err = tx.Commit(r.Context());err!=nil {http.Error(w,"Unable to create team",http.StatusInternalServerError);return}
  // Email delivery is best-effort and never blocks successful registration.
  if strings.EqualFold(os.Getenv("NOTIFICATION_EMAILS_ENABLED"), "true") {
   recipient := strings.TrimSpace(team.Email)
