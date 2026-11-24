@@ -75,6 +75,14 @@ func TestDeletionLifecycle(t *testing.T) {
  if err=db.QueryRow(ctx,`SELECT status FROM account_deletion_requests WHERE id=1`).Scan(&status);err!=nil||status!="APPROVED_FOR_DELETION" {t.Fatalf("failed cleanup changed request: %s %v",status,err)}
  exec(`UPDATE verification_documents SET storage_key='document.pdf'`)
  if err=os.WriteFile(filepath.Join(root,"document.pdf"),[]byte("disposable"),0600);err!=nil {t.Fatal(err)}
+ // Inject a database failure after external deletion: DB changes roll back,
+ // and a retry tolerates the already-removed object.
+ exec(`ALTER TABLE teams ADD CONSTRAINT test_prevent_anonymization CHECK (email NOT LIKE 'deleted-team-%')`)
+ want(call(ExecuteDeletion,executeBody),503)
+ if err=db.QueryRow(ctx,`SELECT status FROM account_deletion_requests WHERE id=1`).Scan(&status);err!=nil||status!="APPROVED_FOR_DELETION" {t.Fatal("DB failure completed request",err)}
+ var remaining int
+ if err=db.QueryRow(ctx,`SELECT count(*) FROM verification_documents WHERE team_id=1`).Scan(&remaining);err!=nil||remaining!=1 {t.Fatal("DB cleanup did not roll back",err)}
+ exec(`ALTER TABLE teams DROP CONSTRAINT test_prevent_anonymization`)
  want(call(ExecuteDeletion,executeBody),200)
  if _,err=os.Stat(filepath.Join(root,"document.pdf"));!os.IsNotExist(err) {t.Fatalf("object remains: %v",err)}
  var name,email string
