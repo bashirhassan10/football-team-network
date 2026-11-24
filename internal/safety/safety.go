@@ -81,7 +81,7 @@ func Blocks(w http.ResponseWriter,r *http.Request){
  tx,e:=db.Begin(r.Context());if e!=nil{fail(w,503,"Unable to save block");return};defer tx.Rollback(context.Background())
  if LockPair(r.Context(),tx,id,b.TeamID)!=nil{fail(w,503,"Unable to save block");return}
  if r.Method==http.MethodDelete {_,e=tx.Exec(r.Context(),`DELETE FROM team_blocks WHERE blocker_team_id=$1 AND blocked_team_id=$2`,id,b.TeamID)} else {
-  var exists bool;if tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM teams WHERE id=$1)`,b.TeamID).Scan(&exists)!=nil||!exists{fail(w,404,"Team not found");return}
+  var targetID int;if tx.QueryRow(r.Context(),`SELECT id FROM teams WHERE id=$1 AND deletion_pending_at IS NULL FOR SHARE`,b.TeamID).Scan(&targetID)!=nil{fail(w,404,"Team not found");return}
   _,e=tx.Exec(r.Context(),`INSERT INTO team_blocks(blocker_team_id,blocked_team_id) VALUES($1,$2) ON CONFLICT DO NOTHING`,id,b.TeamID)
  };if e!=nil||tx.Commit(r.Context())!=nil{fail(w,503,"Unable to save block");return};reply(w,200,map[string]bool{"blocked":r.Method==http.MethodPost})
 }
@@ -92,12 +92,15 @@ func Reports(w http.ResponseWriter,r *http.Request){
  b.Details=strings.TrimSpace(b.Details);if len(b.Details)>1000||b.MessageID<0||b.TeamID<0||(b.MessageID==0)==(b.TeamID==0){fail(w,400,"Choose one report target and keep details within 1000 characters");return}
  switch b.Reason{case "HARASSMENT","THREATS","CHILD_SAFETY","SPAM","IMPERSONATION","OTHER":default:fail(w,400,"Choose a valid report reason");return}
  db,e:=database.ConnectContext(r.Context());if e!=nil{fail(w,503,"Reporting unavailable");return};defer db.Close(context.Background())
+ tx,e:=db.Begin(r.Context());if e!=nil{fail(w,503,"Reporting unavailable");return};defer tx.Rollback(context.Background())
+ var reporter int;if tx.QueryRow(r.Context(),`SELECT id FROM teams WHERE id=$1 AND deletion_pending_at IS NULL FOR SHARE`,id).Scan(&reporter)!=nil{fail(w,403,"Account unavailable");return}
  var evidence string;target:=b.TeamID
- if b.MessageID>0 {e=db.QueryRow(r.Context(),`SELECT m.sender_team_id,m.message FROM match_messages m JOIN match_requests f ON f.id=m.match_request_id WHERE m.id=$1 AND ($2=f.sender_team_id OR $2=f.receiver_team_id) AND m.sender_team_id<>$2`,b.MessageID,id).Scan(&target,&evidence)} else {e=db.QueryRow(r.Context(),`SELECT team_name FROM teams WHERE id=$1 AND id<>$2`,target,id).Scan(&evidence)}
+ if b.MessageID>0 {e=tx.QueryRow(r.Context(),`SELECT m.sender_team_id,m.message FROM match_messages m JOIN match_requests f ON f.id=m.match_request_id JOIN teams target ON target.id=m.sender_team_id WHERE target.deletion_pending_at IS NULL AND m.id=$1 AND ($2=f.sender_team_id OR $2=f.receiver_team_id) AND m.sender_team_id<>$2 FOR SHARE OF target`,b.MessageID,id).Scan(&target,&evidence)} else {e=tx.QueryRow(r.Context(),`SELECT team_name FROM teams WHERE id=$1 AND id<>$2 AND deletion_pending_at IS NULL FOR SHARE`,target,id).Scan(&evidence)}
  if errors.Is(e,pgx.ErrNoRows){fail(w,404,"Report target unavailable");return};if e!=nil{fail(w,503,"Reporting unavailable");return}
  var reportID int64;var messageID any;if b.MessageID>0{messageID=b.MessageID}
- e=db.QueryRow(r.Context(),`INSERT INTO community_reports(reporter_team_id,target_team_id,message_id,reason,details,evidence) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,id,target,messageID,b.Reason,b.Details,evidence).Scan(&reportID)
+ e=tx.QueryRow(r.Context(),`INSERT INTO community_reports(reporter_team_id,target_team_id,message_id,reason,details,evidence) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,id,target,messageID,b.Reason,b.Details,evidence).Scan(&reportID)
  var pgErr *pgconn.PgError;if errors.As(e,&pgErr)&&pgErr.Code=="23505" {fail(w,409,"You already have an open report for this target");return};if e!=nil{fail(w,503,"Unable to save report");return}
+ if tx.Commit(r.Context())!=nil{fail(w,503,"Unable to save report");return}
  reply(w,201,map[string]any{"id":reportID,"message":"Report received for moderator review. You can also block the team."})
 }
 
@@ -122,3 +125,4 @@ func AdminAction(w http.ResponseWriter,r *http.Request){
  if _,e=tx.Exec(r.Context(),`INSERT INTO community_moderation_audit(report_id,action,note) VALUES($1,$2,$3)`,b.ID,b.Action,b.Note);e!=nil{fail(w,503,"Unable to record moderation");return}
  if tx.Commit(r.Context())!=nil{fail(w,503,"Unable to commit moderation");return};reply(w,200,map[string]string{"message":"Moderation action saved","status":status})
 }
+
