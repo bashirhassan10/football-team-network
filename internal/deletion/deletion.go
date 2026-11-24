@@ -77,9 +77,9 @@ func VerifyOwnership(w http.ResponseWriter,r *http.Request){
  var passwordHash string
  err=conn.QueryRow(ctx,`SELECT password_hash FROM teams WHERE id=$1 AND deletion_pending_at IS NULL`,teamID).Scan(&passwordHash)
  if err!=nil||bcrypt.CompareHashAndPassword([]byte(passwordHash),[]byte(b.Password))!=nil {jsonReply(w,403,map[string]string{"error":"Account reauthentication failed"});return}
- tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, ownership_verified_at=NOW(), status='UNDER_REVIEW', updated_at=NOW()
+ tag,err:=conn.Exec(ctx,`UPDATE account_deletion_requests d SET ownership_verified=TRUE, ownership_verified_at=NOW(), approved_at=NULL, approval_note=NULL, status='UNDER_REVIEW', updated_at=NOW()
  FROM teams t WHERE d.id=$1 AND t.id=$2 AND d.team_id=t.id AND lower(trim(d.requester_email))=lower(trim(t.email))
- AND lower(trim(d.team_name))=lower(trim(t.team_name)) AND d.status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION')`,b.RequestID,teamID)
+ AND lower(trim(d.team_name))=lower(trim(t.team_name)) AND d.status IN ('PENDING','UNDER_REVIEW','AWAITING_VERIFICATION','APPROVED_FOR_DELETION')`,b.RequestID,teamID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to verify ownership"});return}
  if tag.RowsAffected()==0 {jsonReply(w,403,map[string]string{"error":"Request not eligible or account identity does not match"});return}
  jsonReply(w,200,map[string]string{"message":"Account ownership confirmed with your current password. Review and deactivation must occur within 24 hours. No data was deleted."})
@@ -147,7 +147,7 @@ func PrepareDeactivation(w http.ResponseWriter,r *http.Request){
  tag,err:=tx.Exec(ctx,`UPDATE teams SET deletion_pending_at=NOW() WHERE id=$1 AND deletion_pending_at IS NULL`,teamID)
  if err!=nil||tag.RowsAffected()!=1 {jsonReply(w,503,map[string]string{"error":"Unable to deactivate team"});return}
  _,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details)
- VALUES ($1,'DELETION_PREPARED','ADMIN',jsonb_build_object('team_id',$2,'data_deleted',false))`,b.ID,teamID)
+ VALUES ($1,'DELETION_PREPARED','ADMIN',jsonb_build_object('team_id',$2::bigint,'data_deleted',false))`,b.ID,teamID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to record audit"});return}
  if err=tx.Commit(ctx);err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to commit deactivation"});return}
  jsonReply(w,200,map[string]any{"message":"Team access deactivated; no account records deleted.","request_id":b.ID,"team_id":teamID})
@@ -167,7 +167,7 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
  var teamID int64
  err=conn.QueryRow(ctx,`SELECT d.team_id FROM account_deletion_requests d JOIN teams t ON t.id=d.team_id
  WHERE d.id=$1 AND d.ownership_verified AND d.status='APPROVED_FOR_DELETION'
- AND t.deletion_pending_at IS NOT NULL AND d.approved_at IS NOT NULL`,b.ID).Scan(&teamID)
+ AND t.deletion_pending_at IS NOT NULL AND d.approved_at IS NOT NULL AND d.ownership_verified_at IS NOT NULL`,b.ID).Scan(&teamID)
  if err!=nil {jsonReply(w,409,map[string]string{"error":"Request is not eligible for execution"});return}
  rows,err:=conn.Query(ctx,`SELECT storage_key FROM verification_documents WHERE team_id=$1`,teamID)
  if err!=nil {jsonReply(w,503,map[string]string{"error":"Unable to inspect document storage"});return}
