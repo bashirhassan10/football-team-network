@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"football-team-network/internal/database"
+ "football-team-network/internal/accountstate"
  "football-team-network/internal/safety"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -325,9 +326,12 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
             http.Error(w, "Authentication service unavailable", http.StatusServiceUnavailable)
             return
         }
+        defer conn.Close(context.Background())
+        locked, lockErr := accountstate.TryLock(dbCtx,conn,teamID,true)
+        if lockErr != nil || !locked {cancel();http.Error(w,"Account maintenance is in progress. Try again shortly.",http.StatusConflict);return}
+        defer func(){unlockCtx,stop:=context.WithTimeout(context.Background(),2*time.Second);defer stop();accountstate.Unlock(unlockCtx,conn,teamID,true)}()
         var active bool
         dbErr = conn.QueryRow(dbCtx, `SELECT deletion_pending_at IS NULL FROM teams WHERE id=$1`, teamID).Scan(&active)
-        conn.Close(context.Background())
         cancel()
         if dbErr != nil || !active {
             http.Error(w, "Account unavailable", http.StatusUnauthorized)
@@ -346,3 +350,4 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r.WithContext(ctx))
 	}
 }
+

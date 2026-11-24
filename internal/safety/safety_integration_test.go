@@ -25,7 +25,7 @@ func TestCommunitySafetyLifecycle(t *testing.T){
  exec("CREATE SCHEMA "+quoted);defer db.Exec(ctx,"DROP SCHEMA "+quoted+" CASCADE");exec("SET search_path TO "+quoted)
  u,e:=url.Parse(raw);if e!=nil{t.Fatal(e)};query:=u.Query();query.Set("search_path",schema);u.RawQuery=query.Encode()
  t.Setenv("DATABASE_URL",u.String());t.Setenv("COMMUNITY_SAFETY_ENABLED","true");t.Setenv("ADMIN_API_KEY","isolated-moderation-key")
- exec(`CREATE TABLE teams(id integer PRIMARY KEY,team_name text)`)
+ exec(`CREATE TABLE teams(id integer PRIMARY KEY,team_name text,deletion_pending_at timestamptz)`)
  exec(`CREATE TABLE match_requests(id integer PRIMARY KEY,sender_team_id integer,receiver_team_id integer,status text)`)
  exec(`CREATE TABLE match_messages(id serial PRIMARY KEY,match_request_id integer,sender_team_id integer,message text,created_at timestamptz DEFAULT now())`)
  exec(`CREATE TABLE match_chat_reads(match_request_id integer,team_id integer,last_read_at timestamptz,PRIMARY KEY(match_request_id,team_id))`)
@@ -92,3 +92,4 @@ func TestCommunitySafetyLifecycle(t *testing.T){
  t.Setenv("COMMUNITY_SAFETY_ENABLED","false")
  want(call(safety.Reports,1,"POST","/",report,false),503)
 }
+

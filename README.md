@@ -206,6 +206,22 @@ New routes: `/api/payments/capabilities` (authenticated GET) and `/api/admin/rel
 
 The billing classification of verification fees still requires review under Google Play policy; test-only Paystack support is not approval for Android checkout. Existing verification/webhook processing is separate from initialization gating.
 
-Backend staging still lacks the fresh deletion controls previously implemented on master. Readiness explicitly flags that implementation gap even if a verification timestamp column exists. No automatic backport, retention approval, migration or production merge is performed here.
+Fresh deletion controls have now been selectively reconciled into staging in the deletion-journey batch below. Migrations, operator retention approval and hosted/runtime QA are still required; this does not imply production release.
 
 These five checkmarks mean staging source implementation and CI verification. They do not close the broader billing, Data Safety, deletion, hosting, signing or physical-device release gates.
+
+## Next five — staging deletion journey
+
+- [ ] Fresh password verification, 24-hour approval/deactivation expiry and database-backed attempt throttling, reconciled from the earlier reviewed implementation.
+- [ ] Authenticated owner-only request IDs/statuses without exposing admin notes or another team's records.
+- [ ] Expanded dependency/policy preview covering community records, schema prerequisites and operator blockers.
+- [ ] Serialized deactivation/cleanup with protected-request account locks, failure-stage audit, rollback/retry coverage and idempotent completion.
+- [ ] Password-confirmed owner cancellation before deactivation; cancellation cannot restore a deactivated account.
+
+Apply 025 and 027 to the existing deletion schema; 026 is required when community safety is enabled. No migration is applied remotely by this batch. All deletion execution stays disabled unless DELETION_RETENTION_POLICY_APPROVED=true. If community records exist, COMMUNITY_DELETION_POLICY=redact must also be explicitly selected after operator review.
+
+The proposed redaction option removes the deleted team's consent/block/suspension rows, redacts free-text evidence/details and review notes on reports involving that team, and retains report/decision metadata linked to the anonymized team tombstone. Unrelated reports, opponent-authored chat, payment records and shared fixtures remain. This is a reviewable technical option, not an operator-approved retention decision or a complete legal retention policy. Shared venue fields, logs, email and backup retention still require operator review.
+
+Protected requests hold shared account locks through handler completion; deactivation and cleanup require the exclusive account lock. A busy account returns a retryable conflict rather than allowing a late write. Database rollback cannot restore external objects already removed; idempotent retry is tested. Failure audit contains only a stage label, not passwords, object keys or private document data.
+
+New team routes: GET `/api/account-deletion/my-requests` and POST `/api/account-deletion/cancel`. Public submission remains generic to prevent account enumeration; team owners obtain their IDs after signing in. No production branch, host settings or real accounts are changed.
