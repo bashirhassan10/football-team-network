@@ -212,11 +212,11 @@ These five checkmarks mean staging source implementation and CI verification. Th
 
 ## Next five — staging deletion journey
 
-- [ ] Fresh password verification, 24-hour approval/deactivation expiry and database-backed attempt throttling, reconciled from the earlier reviewed implementation.
-- [ ] Authenticated owner-only request IDs/statuses without exposing admin notes or another team's records.
-- [ ] Expanded dependency/policy preview covering community records, schema prerequisites and operator blockers.
-- [ ] Serialized deactivation/cleanup with protected-request account locks, failure-stage audit, rollback/retry coverage and idempotent completion.
-- [ ] Password-confirmed owner cancellation before deactivation; cancellation cannot restore a deactivated account.
+- [x] Fresh password verification, 24-hour approval/deactivation expiry and database-backed attempt throttling, reconciled from the earlier reviewed implementation.
+- [x] Authenticated owner-only request IDs/statuses without exposing admin notes or another team's records.
+- [x] Expanded dependency/policy preview covering community records, schema prerequisites and operator blockers.
+- [x] Serialized deactivation/cleanup with protected-request account locks, failure-stage audit, rollback/retry coverage and idempotent completion.
+- [x] Password-confirmed owner cancellation before deactivation; cancellation cannot restore a deactivated account.
 
 Apply 025 and 027 to the existing deletion schema; 026 is required when community safety is enabled. No migration is applied remotely by this batch. All deletion execution stays disabled unless DELETION_RETENTION_POLICY_APPROVED=true. If community records exist, COMMUNITY_DELETION_POLICY=redact must also be explicitly selected after operator review.
 
@@ -225,3 +225,5 @@ The proposed redaction option removes the deleted team's consent/block/suspensio
 Protected requests hold shared account locks through handler completion; deactivation and cleanup require the exclusive account lock. A busy account returns a retryable conflict rather than allowing a late write. Database rollback cannot restore external objects already removed; idempotent retry is tested. Failure audit contains only a stage label, not passwords, object keys or private document data.
 
 New team routes: GET `/api/account-deletion/my-requests` and POST `/api/account-deletion/cancel`. Public submission remains generic to prevent account enumeration; team owners obtain their IDs after signing in. No production branch, host settings or real accounts are changed.
+
+Implementation verified with disposable PostgreSQL lifecycle/self-service fixtures and the matching frontend tests. Transaction-scoped account leases avoid session-affinity assumptions under pooling. An outstanding email-change confirmation also cannot modify a deactivated account. Hosted migration/storage/device verification and operator policy decisions remain open.

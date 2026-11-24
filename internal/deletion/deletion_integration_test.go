@@ -17,6 +17,7 @@ import (
  "football-team-network/internal/auth"
  "football-team-network/internal/safety"
  "github.com/jackc/pgx/v5"
+ "github.com/golang-jwt/jwt/v5"
  "golang.org/x/crypto/bcrypt"
 )
 
@@ -119,6 +120,10 @@ func TestDeletionSelfService(t *testing.T){
  authenticated:=func()*httptest.ResponseRecorder{r:=httptest.NewRequest("GET","/",nil);r.Header.Set("Authorization","Bearer "+token);w:=httptest.NewRecorder();auth.Middleware(func(w http.ResponseWriter,r *http.Request){w.WriteHeader(204)})(w,r);return w}
  lockLease,locked,e:=accountstate.Acquire(f.ctx,f.db,2,false);if e!=nil||!locked{t.Fatal(e)};f.want(authenticated(),409);lockLease.Release();f.want(authenticated(),204)
  f.exec(`UPDATE teams SET deletion_pending_at=now() WHERE id=2`);f.want(authenticated(),401)
+ emailToken,e:=jwt.NewWithClaims(jwt.SigningMethodHS256,jwt.MapClaims{"purpose":"email_change","team_id":2,"old_email":"opponent@invalid.example","new_email":"should-not-change@invalid.example","exp":time.Now().Add(time.Hour).Unix()}).SignedString([]byte("isolated-deletion-test-secret"));if e!=nil{t.Fatal(e)}
+ f.want(f.call(auth.ConfirmEmailChange,0,"POST","/?token="+url.QueryEscape(emailToken),""),409)
+ var email string;if f.db.QueryRow(f.ctx,`SELECT email FROM teams WHERE id=2`).Scan(&email)!=nil||email!="opponent@invalid.example"{t.Fatal("deactivated account email changed")}
+
  lockLease,locked,e=accountstate.Acquire(f.ctx,f.db,1,false);if e!=nil||!locked{t.Fatal(e)}
  f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),409);lockLease.Release()
  f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),200)

@@ -110,8 +110,9 @@ func ConfirmEmailChange(w http.ResponseWriter,r *http.Request) {
  if err!=nil { http.Error(w,"Database unavailable",503);return }
  defer db.Close(context.Background())
  // A single atomic update protects against two accounts claiming one address.
- tag,err:=db.Exec(r.Context(),`UPDATE teams SET email=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND NOT EXISTS(SELECT 1 FROM teams WHERE LOWER(TRIM(email))=LOWER($1) AND id<>$2)`,newEmail,int(id),oldEmail)
+ tag,err:=db.Exec(r.Context(),`UPDATE teams SET email=$1 WHERE id=$2 AND deletion_pending_at IS NULL AND LOWER(email)=LOWER($3) AND NOT EXISTS(SELECT 1 FROM teams WHERE LOWER(TRIM(email))=LOWER($1) AND id<>$2)`,newEmail,int(id),oldEmail)
  if err!=nil { http.Error(w,"Unable to confirm email",409);return }
  if tag.RowsAffected()!=1 { http.Error(w,"Link already used or email unavailable",409);return }
  http.Redirect(w,r,strings.TrimRight(os.Getenv("APP_URL"),"/")+"/login?email_verified=1",http.StatusSeeOther)
 }
+
