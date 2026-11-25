@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"football-team-network/internal/database"
+ "football-team-network/internal/accountsecurity"
  "football-team-network/internal/accountstate"
  "football-team-network/internal/safety"
 
@@ -72,6 +73,7 @@ func GenerateToken(teamID int) (string, error) {
 
 // Login checks email and password and returns a JWT token.
 func Login(w http.ResponseWriter, r *http.Request) {
+ w.Header().Set("Cache-Control","no-store")
 	if r.Method != http.MethodPost { http.Error(w, "Method not allowed", http.StatusMethodNotAllowed); return }
 	var request struct { Email string `json:"email"`; Password string `json:"password"` }
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -89,16 +91,19 @@ func Login(w http.ResponseWriter, r *http.Request) {
 
 	var teamID int
 	var teamName string
+ var checkedHash string
 	matched := false
 	for rows.Next() {
 		var id int
 		var name, passwordHash string
 		if err := rows.Scan(&id, &name, &passwordHash); err != nil { continue }
-		if CheckPassword(request.Password, passwordHash) { teamID, teamName, matched = id, name, true; break }
+		if CheckPassword(request.Password, passwordHash) { teamID, teamName, checkedHash, matched = id, name, passwordHash, true; break }
 	}
 	if !matched { http.Error(w, "Invalid email or password", http.StatusUnauthorized); return }
 
-	token, err := GenerateToken(teamID)
+	rows.Close()
+ var token string
+ if accountsecurity.Enabled() {token,err=accountsecurity.Issue(r.Context(),conn,teamID,checkedHash,r.UserAgent())} else {token,err=GenerateToken(teamID)}
 	if err != nil { http.Error(w, "Failed to generate token", http.StatusInternalServerError); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{"message":"Login successful","team_id":teamID,"team_name":teamName,"token":token})
@@ -223,15 +228,21 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	conn, err := database.ConnectContext(r.Context())
 	if err != nil { http.Error(w, "Database connection failed", http.StatusInternalServerError); return }
 	defer conn.Close(context.Background())
-	var existingHash string
- err = conn.QueryRow(r.Context(), `SELECT password_hash FROM teams WHERE id=$1 AND LOWER(email)=LOWER($2) AND deletion_pending_at IS NULL`, int(idFloat), claims["email"]).Scan(&existingHash)
+ tx,err:=conn.Begin(r.Context());if err!=nil{http.Error(w,"Unable to reset password",503);return};defer tx.Rollback(context.Background())
+ var existingHash string
+ err = tx.QueryRow(r.Context(), `SELECT password_hash FROM teams WHERE id=$1 AND LOWER(email)=LOWER($2) AND deletion_pending_at IS NULL FOR UPDATE`, int(idFloat), claims["email"]).Scan(&existingHash)
  if err != nil { http.Error(w, "Invalid or expired reset link", http.StatusBadRequest); return }
  currentFingerprint := sha256.Sum256([]byte(existingHash))
  expectedFingerprint, decodeErr := hex.DecodeString(fingerprintClaim)
  if decodeErr != nil || subtle.ConstantTimeCompare(currentFingerprint[:], expectedFingerprint) != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
- result, err := conn.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND password_hash=$4 AND deletion_pending_at IS NULL`, hash, int(idFloat), claims["email"], existingHash)
+ result, err := tx.Exec(r.Context(), `UPDATE teams SET password_hash=$1 WHERE id=$2 AND LOWER(email)=LOWER($3) AND password_hash=$4 AND deletion_pending_at IS NULL`, hash, int(idFloat), claims["email"], existingHash)
  if err != nil { http.Error(w, "Unable to reset password", http.StatusInternalServerError); return }
  if result.RowsAffected() != 1 { http.Error(w, "Invalid or already used reset link", http.StatusBadRequest); return }
+ // Revoke any tracked sessions even during a tracking rollback. Legacy schemas still work.
+ var sessionsExist bool
+ if tx.QueryRow(r.Context(),`SELECT to_regclass('account_sessions') IS NOT NULL`).Scan(&sessionsExist)!=nil{http.Error(w,"Unable to reset password",503);return}
+ if sessionsExist {if _,err=tx.Exec(r.Context(),`UPDATE account_sessions SET revoked_at=NOW() WHERE team_id=$1 AND revoked_at IS NULL`,int(idFloat));err!=nil{http.Error(w,"Unable to reset password",503);return}}
+ if tx.Commit(r.Context())!=nil{http.Error(w,"Unable to reset password",503);return}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message":"Password reset successfully. You can now sign in."})
 }
@@ -239,6 +250,7 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 // Middleware protects routes using JWT authentication.
 func Middleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+ w.Header().Set("Cache-Control","no-store")
 		authHeader := r.Header.Get("Authorization")
 
 		if authHeader == "" {
@@ -316,6 +328,12 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		teamID := int(teamIDFloat)
+        if teamID<1 || float64(teamID)!=teamIDFloat {http.Error(w,"Invalid team ID",401);return}
+        purpose,_:=claims["purpose"].(string)
+        // Recovery/email tokens must never authorize team APIs, including legacy mode.
+        if purpose!="" && purpose!="team_session" {http.Error(w,"Invalid session token",401);return}
+        jti,_:=claims["jti"].(string)
+        if accountsecurity.Enabled() && purpose!="team_session" {http.Error(w,"Please sign in again",401);return}
 
         // Check current account state for every authenticated request.
         // A valid previously issued JWT must not bypass deactivation.
@@ -332,6 +350,11 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
         defer lease.Release()
         var active bool
         dbErr = conn.QueryRow(dbCtx, `SELECT deletion_pending_at IS NULL FROM teams WHERE id=$1`, teamID).Scan(&active)
+        if dbErr==nil && active && (accountsecurity.Enabled() || purpose=="team_session") {
+            var sessionErr error
+            active,sessionErr=accountsecurity.Valid(dbCtx,conn,teamID,jti)
+            if sessionErr!=nil {cancel();http.Error(w,"Session service unavailable",http.StatusServiceUnavailable);return}
+        }
         cancel()
         if dbErr != nil || !active {
             http.Error(w, "Account unavailable", http.StatusUnauthorized)
@@ -347,7 +370,9 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
 			strconv.Itoa(teamID),
 		)
 
-		next(w, r.WithContext(ctx))
+		ctx=context.WithValue(ctx,"session_id",accountsecurity.Digest(jti))
+        next(w, r.WithContext(ctx))
 	}
 }
+
 
