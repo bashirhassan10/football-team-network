@@ -351,7 +351,9 @@ func Middleware(next http.HandlerFunc) http.HandlerFunc {
         var active bool
         dbErr = conn.QueryRow(dbCtx, `SELECT deletion_pending_at IS NULL FROM teams WHERE id=$1`, teamID).Scan(&active)
         if dbErr==nil && active && (accountsecurity.Enabled() || purpose=="team_session") {
-            active,dbErr=accountsecurity.Valid(dbCtx,conn,teamID,jti)
+            var sessionErr error
+            active,sessionErr=accountsecurity.Valid(dbCtx,conn,teamID,jti)
+            if sessionErr!=nil {cancel();http.Error(w,"Session service unavailable",http.StatusServiceUnavailable);return}
         }
         cancel()
         if dbErr != nil || !active {

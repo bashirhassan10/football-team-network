@@ -36,6 +36,9 @@ func TestAccountSecurityLifecycle(t *testing.T){
  login:=func()string{t.Helper();w:=call(auth.Login,"","POST",`{"email":"own@invalid.example","password":"test-password"}`);want(w,200);var v struct{Token string `json:"token"`};if json.Unmarshal(w.Body.Bytes(),&v)!=nil||v.Token==""{t.Fatal("no token")};return v.Token}
  a:=login();b:=login();other,e:=accountsecurity.Issue(ctx,db,2,hash,"Android Chrome/");if e!=nil{t.Fatal(e)}
  check:=auth.Middleware(accountsecurity.Me);want(call(check,a,"GET",""),200)
+ // An unavailable session store fails closed without claiming the credentials were revoked.
+ exec(`ALTER TABLE account_sessions RENAME TO account_sessions_unavailable`);want(call(check,a,"GET",""),503)
+ exec(`ALTER TABLE account_sessions_unavailable RENAME TO account_sessions`);want(call(check,a,"GET",""),200)
  list:=call(auth.Middleware(accountsecurity.Sessions),a,"GET","");want(list,200);if list.Header().Get("Cache-Control")!="no-store"{t.Fatal("private response cacheable")}
  var data struct{Sessions []struct{ID string `json:"id"`;Current bool `json:"current"`}};if json.Unmarshal(list.Body.Bytes(),&data)!=nil||len(data.Sessions)!=2{t.Fatal("owner list incorrect")}
  var currentID,secondID string;for _,s:=range data.Sessions{if s.Current{currentID=s.ID}else{secondID=s.ID}};if currentID==""||secondID==""{t.Fatal("current session missing")}
