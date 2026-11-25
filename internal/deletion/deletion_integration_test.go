@@ -37,9 +37,11 @@ func newDeletionFixture(t *testing.T)*deletionFixture{
  f.exec(`CREATE TABLE match_requests(id serial PRIMARY KEY,sender_team_id integer,receiver_team_id integer,message text)`)
  f.exec(`CREATE TABLE match_chat_reads(team_id integer)`);f.exec(`CREATE TABLE match_result_submissions(team_id integer)`);f.exec(`CREATE TABLE match_team_completions(team_id integer)`)
  f.exec(`CREATE TABLE payments(team_id integer,reference text)`)
- for _,path:=range []string{"../../migrations/025_deletion_fresh_ownership.sql","../../migrations/026_community_safety.sql","../../migrations/027_deletion_self_service.sql"}{data,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)};f.exec(strings.ReplaceAll(string(data),"public.",""))}
+ for _,path:=range []string{"../../migrations/025_deletion_fresh_ownership.sql","../../migrations/026_community_safety.sql","../../migrations/027_deletion_self_service.sql","../../migrations/028_account_security.sql"}{data,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)};f.exec(strings.ReplaceAll(string(data),"public.",""))}
  hash,err:=bcrypt.GenerateFromPassword([]byte("disposable-password"),bcrypt.MinCost);if err!=nil{t.Fatal(err)}
  f.exec(`INSERT INTO teams(id,team_name,email,password_hash) VALUES(1,'Disposable team','test@invalid.example',$1),(2,'Opponent','opponent@invalid.example',$1),(3,'Unrelated','other@invalid.example',$1)`,string(hash))
+ f.exec(`INSERT INTO account_sessions(session_id,team_id,device_label,expires_at) VALUES(repeat('a',64),1,'Test browser',NOW()+interval '1 day'),(repeat('b',64),2,'Test opponent',NOW()+interval '1 day')`)
+ f.exec(`INSERT INTO security_action_attempts(team_id,purpose) VALUES(1,'DATA_EXPORT'),(2,'DATA_EXPORT')`)
  f.request(1,1);return f
 }
 func(f *deletionFixture)exec(q string,args ...any){f.t.Helper();if _,e:=f.db.Exec(f.ctx,q,args...);e!=nil{f.t.Fatal(e)}}
@@ -77,6 +79,10 @@ func TestDeletionLifecycle(t *testing.T){
  var count int;var content string
  if f.db.QueryRow(f.ctx,`SELECT count(*) FROM verification_documents WHERE team_id=1`).Scan(&count)!=nil||count!=1{t.Fatal("database rollback failed")}
  f.exec(`ALTER TABLE teams DROP CONSTRAINT test_prevent_cleanup`);f.want(f.call(ExecuteDeletion,0,"POST","/",executeDelete),200)
+ for _,table:=range []string{"account_sessions","security_action_attempts"}{
+  if f.db.QueryRow(f.ctx,"SELECT count(*) FROM "+table+" WHERE team_id=1").Scan(&count)!=nil||count!=0{t.Fatal("deleted account security metadata remains")}
+  if f.db.QueryRow(f.ctx,"SELECT count(*) FROM "+table+" WHERE team_id=2").Scan(&count)!=nil||count!=1{t.Fatal("opponent security metadata changed")}
+ }
  if _,e:=os.Stat(filepath.Join(root,"document.pdf"));!os.IsNotExist(e){t.Fatal("external object remains")}
  if f.db.QueryRow(f.ctx,`SELECT email FROM teams WHERE id=1`).Scan(&content)!=nil||content!="deleted-team-1@invalid.example"{t.Fatal("profile not anonymized")}
  if f.db.QueryRow(f.ctx,`SELECT evidence FROM community_reports WHERE id=1`).Scan(&content)!=nil||content!="[Redacted after account deletion]"{t.Fatal("report evidence retained")}
@@ -128,3 +134,4 @@ func TestDeletionSelfService(t *testing.T){
  f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),409);lockLease.Release()
  f.want(f.call(ExecuteDeletion,0,"POST","/",strings.Replace(executeDelete,`"id":1`,`"id":3`,1)),200)
 }
+

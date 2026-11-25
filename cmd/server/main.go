@@ -9,6 +9,7 @@ import (
 
 	"football-team-network/internal/admin"
 	"football-team-network/internal/auth"
+ "football-team-network/internal/accountsecurity"
 	"football-team-network/internal/chat"
 	"football-team-network/internal/config"
 	"football-team-network/internal/database"
@@ -239,7 +240,13 @@ func main() {
 		auth.Login,
 	)
 
-	http.HandleFunc("/api/auth/forgot-password", auth.ForgotPassword)
+	http.HandleFunc("/api/auth/me",auth.Middleware(accountsecurity.Me))
+ http.HandleFunc("/api/auth/sessions",auth.Middleware(accountsecurity.Sessions))
+ http.HandleFunc("/api/auth/sessions/revoke",auth.Middleware(accountsecurity.Revoke))
+ http.HandleFunc("/api/auth/sessions/revoke-all",auth.Middleware(accountsecurity.RevokeAll))
+ http.HandleFunc("/api/auth/logout",auth.Middleware(accountsecurity.Logout))
+ http.HandleFunc("/api/account/export",auth.Middleware(accountsecurity.Export))
+ http.HandleFunc("/api/auth/forgot-password", auth.ForgotPassword)
 	http.HandleFunc("/api/auth/reset-password", auth.ResetPassword)
 	http.HandleFunc("/api/auth/request-email-change", auth.Middleware(auth.RequestEmailChange))
 	http.HandleFunc("/api/auth/confirm-email-change", auth.ConfirmEmailChange)
@@ -282,6 +289,7 @@ func main() {
 		fmt.Println("Server error:", err)
 	}
 }
+
 
 
 

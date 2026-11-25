@@ -9,6 +9,7 @@ import (
  "time"
 
  "football-team-network/internal/database"
+ "football-team-network/internal/accountsecurity"
  "football-team-network/internal/payments"
  "football-team-network/internal/deletion"
 )
@@ -28,6 +29,9 @@ func Snapshot(w http.ResponseWriter,r *http.Request){
  db,err:=database.ConnectContext(ctx)
  if err!=nil{checks=append(checks,Check{"database_schema","BLOCKED","Database/schema inspection unavailable. No credentials or raw database errors are returned."})}else{
   defer db.Close(context.Background())
+  var sessionSchema bool
+  sessionErr:=db.QueryRow(ctx,`SELECT to_regclass('account_sessions') IS NOT NULL AND to_regclass('security_action_attempts') IS NOT NULL`).Scan(&sessionSchema)
+  checks=append(checks,Check{"account_security_schema",state(sessionErr==nil&&sessionSchema),"Migration 028 table presence only; no session/user records are inspected."},Check{"session_tracking_enabled",state(sessionErr==nil&&sessionSchema&&accountsecurity.Enabled()),"Opt-in tracking rejects old stateless tokens. Hosted session/recovery/export QA remains required."})
   var community,freshOwnership bool
   err=db.QueryRow(ctx,`SELECT to_regclass('community_acceptances') IS NOT NULL AND to_regclass('team_blocks') IS NOT NULL AND to_regclass('community_reports') IS NOT NULL AND to_regclass('community_suspensions') IS NOT NULL AND to_regclass('community_moderation_audit') IS NOT NULL, EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=ANY(current_schemas(false)) AND table_name='account_deletion_requests' AND column_name='ownership_verified_at') AND to_regclass('deletion_auth_windows') IS NOT NULL`).Scan(&community,&freshOwnership)
   if err!=nil{checks=append(checks,Check{"database_schema","BLOCKED","Unable to inspect required schema."})}else{
@@ -44,4 +48,5 @@ func Snapshot(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store")
  _=json.NewEncoder(w).Encode(map[string]any{"ready_for_production":false,"read_only":true,"checked_at":time.Now().UTC().Format(time.RFC3339),"checks":checks})
 }
+
 

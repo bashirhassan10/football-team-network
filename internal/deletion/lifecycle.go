@@ -66,9 +66,15 @@ func ExecuteDeletion(w http.ResponseWriter,r *http.Request){
   `UPDATE teams SET team_name='Deleted team #'||id::text,contact_name='Deleted',email='deleted-team-'||id::text||'@invalid.example',phone='',password_hash='ACCOUNT_DELETED',pitch_address='[redacted]',pitch_name=NULL,pitch_latitude=NULL,pitch_longitude=NULL,rejection_reason=NULL WHERE id=$1 AND deletion_pending_at IS NOT NULL`,
  }{if _,err=tx.Exec(ctx,q,id);err!=nil{jsonReply(w,503,map[string]string{"error":"Private data cleanup failed; completion was not recorded"});return}}
  if os.Getenv("COMMUNITY_DELETION_POLICY")=="redact"{if redactCommunity(ctx,tx,id)!=nil{jsonReply(w,503,map[string]string{"error":"Community cleanup failed; retry required"});return}}
+ // Optional security schema may exist even when tracking was subsequently disabled.
+ for _,table:=range []string{"account_sessions","security_action_attempts"}{
+  var exists bool;if tx.QueryRow(ctx,`SELECT to_regclass($1) IS NOT NULL`,table).Scan(&exists)!=nil{jsonReply(w,503,map[string]string{"error":"Security schema unavailable"});return}
+  if exists {if _,err=tx.Exec(ctx,"DELETE FROM "+table+" WHERE team_id=$1",id);err!=nil{jsonReply(w,503,map[string]string{"error":"Security metadata cleanup failed"});return}}
+ }
  if _,err=tx.Exec(ctx,`DELETE FROM deletion_auth_windows WHERE team_id=$1`,id);err!=nil{jsonReply(w,503,map[string]string{"error":"Security metadata cleanup failed"});return}
  _,err=tx.Exec(ctx,`UPDATE account_deletion_requests SET status=CASE WHEN id=$2 THEN 'COMPLETED' ELSE status END,completed_at=CASE WHEN id=$2 THEN now() ELSE completed_at END,updated_at=now(),team_name='Deleted team',requester_email='[redacted]',reason='[redacted]',admin_notes=NULL,approval_note=NULL,deletion_impact=NULL WHERE team_id=$1`,id,b.ID)
  if err==nil{_,err=tx.Exec(ctx,`INSERT INTO account_deletion_audit(request_id,event_type,actor_type,details) VALUES($1,'DELETION_COMPLETED','ADMIN',jsonb_build_object('team_id',$2::bigint,'documents_removed',$3::integer,'financial_records_retained',true,'community_redacted',$4::boolean))`,b.ID,id,len(keys),os.Getenv("COMMUNITY_DELETION_POLICY")=="redact")}
  if err!=nil{jsonReply(w,503,map[string]string{"error":"Unable to record completion"});return};stage="commit";if tx.Commit(ctx)!=nil{jsonReply(w,503,map[string]string{"error":"Unable to commit cleanup. Inspect the request before retrying."});return};success=true
  jsonReply(w,200,map[string]any{"status":"COMPLETED","request_id":b.ID,"documents_removed":len(keys),"already_completed":false})
 }
+
