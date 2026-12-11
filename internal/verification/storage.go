@@ -5,8 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"io"
+	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -123,6 +124,24 @@ func (s *SupabaseStorage) Put(ctx context.Context, document *ValidatedDocument) 
 		ContentType: aws.String(contentType),
 	})
 	if err != nil {
+		var apiError interface{ ErrorCode() string }
+		var responseError interface{ HTTPStatusCode() int }
+		var requestError interface{ ServiceRequestID() string }
+
+		code := ""
+		if errors.As(err, &apiError) {
+			code = apiError.ErrorCode()
+		}
+		status := 0
+		if errors.As(err, &responseError) {
+			status = responseError.HTTPStatusCode()
+		}
+		requestID := ""
+		if errors.As(err, &requestError) {
+			requestID = requestError.ServiceRequestID()
+		}
+		log.Printf("verification S3 PutObject failed: status=%d code=%q request_id=%q error_type=%T canceled=%t deadline_exceeded=%t",
+			status, code, requestID, err, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded))
 		return errors.New("failed to store verification document")
 	}
 	return nil
